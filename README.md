@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # NourishLoop — Cinematic 3D Homepage
 
 Complete React + TypeScript + Vite homepage built around your supplied 72-frame 3D globe & food rescue island sequence.
@@ -37,3 +38,7 @@ npm run preview
 - `src/components/CustomCursor.tsx`, `MagneticButton.tsx`, `TiltCard.tsx`, `NourishLogo.tsx`
 - `src/data/nourishData.ts` — Frame manifest helper, hero chapters, journey steps, sample listings, and illustrative impact metrics
 - `src/hooks/useReducedMotion.ts`, `useWebGLSupport.ts`
+=======
+# NourishLoop-Smart-Food-Rescue-Redistribution-Platform
+NourishLoop is a technology-driven food rescue that connects restaurants, hotels, NGOs, charitable trusts, and delivery partners to reduce food waste and support communities in need.  The platform enables food donors to list surplus food, allows verified NGOs to discover and claim available donations, and connects delivery partners to transport
+>>>>>>> 5ef9e1fb3a81d1cb38b585e70ea5b775b96b8b61

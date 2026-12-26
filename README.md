@@ -1,0 +1,2 @@
+# NourishLoop-Smart-Food-Rescue-Redistribution-Platform
+NourishLoop is a technology-driven food rescue that connects restaurants, hotels, NGOs, charitable trusts, and delivery partners to reduce food waste and support communities in need.  The platform enables food donors to list surplus food, allows verified NGOs to discover and claim available donations, and connects delivery partners to transport

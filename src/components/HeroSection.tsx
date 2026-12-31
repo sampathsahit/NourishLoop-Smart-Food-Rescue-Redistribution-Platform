@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowDown, ArrowRight, Handshake } from 'lucide-react';
 import { HERO_CHAPTERS } from '../data/nourishData';
-import { ThreeSequence } from './ThreeSequence';
+import { VideoSequence } from './VideoSequence';
 import { MagneticButton } from './MagneticButton';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useWebGLSupport } from '../hooks/useWebGLSupport';
@@ -83,7 +83,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreDonations, on
     <section id="home" ref={sectionRef} className="relative h-[100svh] min-h-[560px] w-full overflow-hidden bg-[#011F12]">
       <div ref={parallaxRef} className="absolute -inset-4">
         <div className="film h-full w-full will-change-transform">
-          <ThreeSequence progressRef={progressRef} />
+          <VideoSequence progressRef={progressRef} />
         </div>
       </div>
 

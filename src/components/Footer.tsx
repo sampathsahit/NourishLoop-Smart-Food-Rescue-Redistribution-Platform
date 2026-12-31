@@ -132,7 +132,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAuth }) => {
               </li>
               <li className="flex items-center gap-2.5">
                 <Globe className="h-4 w-4 shrink-0 text-[#47884C]" />
-                <span>Demo Front-End Showcase</span>
+                <span>nourishloop.org</span>
               </li>
             </ul>
           </div>
@@ -142,7 +142,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAuth }) => {
 
         <div className="mt-7 flex flex-col items-center justify-between gap-3 text-[11px] text-[#FFF1C7]/52 sm:flex-row">
           <p>© {new Date().getFullYear()} NourishLoop. All rights reserved.</p>
-          <p>Built with your supplied 72-frame 3D globe sequence · Emerald & Champagne Gold Edition</p>
+          <p>Emerald & Champagne Gold Edition · Rescue Food, Restore Hope</p>
         </div>
       </div>
     </footer>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { HeroSection } from '../components/HeroSection';
 import { StorytellingSection } from '../components/StorytellingSection';
@@ -9,17 +10,12 @@ import { JoinMovementSection } from '../components/JoinMovementSection';
 import { FinalCTASection } from '../components/FinalCTASection';
 import { Footer } from '../components/Footer';
 import { CustomCursor } from '../components/CustomCursor';
-import { AuthModal } from '../components/AuthModal';
 
 const SECTION_IDS = ['home', 'about', 'how-it-works', 'donations', 'impact'];
 
 export const HomePage: React.FC = () => {
   const [activeSection, setActiveSection] = useState<string>('home');
-  const [authState, setAuthState] = useState<{
-    open: boolean;
-    mode: 'login' | 'signup';
-    role: string;
-  }>({ open: false, mode: 'signup', role: 'donors' });
+  const navigate = useNavigate();
 
   // Active nav highlighting based on visible section
   useEffect(() => {
@@ -43,8 +39,24 @@ export const HomePage: React.FC = () => {
     return () => observer.disconnect();
   }, []);
 
-  const openAuth = (mode: 'login' | 'signup', role = 'donors') => {
-    setAuthState({ open: true, mode, role });
+  const openAuth = (mode: 'login' | 'signup', role?: string) => {
+    if (mode === 'login') {
+      navigate('/login');
+      return;
+    }
+    if (role === 'donors' || role === 'donor') {
+      navigate('/register/donor');
+      return;
+    }
+    if (role === 'ngos' || role === 'receiver') {
+      navigate('/register/receiver');
+      return;
+    }
+    if (role === 'delivery') {
+      navigate('/register/delivery');
+      return;
+    }
+    navigate('/select-role');
   };
 
   const scrollToDonations = () => {
@@ -60,7 +72,7 @@ export const HomePage: React.FC = () => {
       <main>
         <HeroSection
           onExploreDonations={scrollToDonations}
-          onBecomeDonor={() => openAuth('signup', 'donors')}
+          onBecomeDonor={() => openAuth('signup', 'donor')}
         />
         <StorytellingSection />
         <HowItWorksSection />
@@ -68,20 +80,12 @@ export const HomePage: React.FC = () => {
         <ImpactSection />
         <JoinMovementSection onSelectRole={(roleId) => openAuth('signup', roleId)} />
         <FinalCTASection
-          onJoinClick={() => openAuth('signup', 'donors')}
+          onJoinClick={() => openAuth('signup')}
           onExploreClick={scrollToDonations}
         />
       </main>
 
       <Footer onOpenAuth={(mode) => openAuth(mode)} />
-
-      <AuthModal
-        open={authState.open}
-        mode={authState.mode}
-        initialRole={authState.role}
-        onClose={() => setAuthState((prev) => ({ ...prev, open: false }))}
-        onSwitchMode={(mode) => setAuthState((prev) => ({ ...prev, mode }))}
-      />
     </div>
   );
 };

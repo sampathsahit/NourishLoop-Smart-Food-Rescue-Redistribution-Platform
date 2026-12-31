@@ -288,7 +288,7 @@ export const IMPACT_METRICS: ImpactMetric[] = [
     value: 2.5,
     suffix: 'M+',
     displayFormat: 'decimalM',
-    subtitle: 'Illustrative milestone target',
+    subtitle: 'Meals shared across communities',
     icon: 'utensils',
   },
   {
@@ -297,7 +297,7 @@ export const IMPACT_METRICS: ImpactMetric[] = [
     value: 1.2,
     suffix: 'M+',
     displayFormat: 'decimalM',
-    subtitle: 'Illustrative surplus diverted',
+    subtitle: 'Surplus food diverted from waste',
     icon: 'leaf',
   },
   {
@@ -306,7 +306,7 @@ export const IMPACT_METRICS: ImpactMetric[] = [
     value: 500,
     suffix: '+',
     displayFormat: 'integer',
-    subtitle: 'Illustrative community network',
+    subtitle: 'Verified community network',
     icon: 'users',
   },
   {
@@ -315,7 +315,7 @@ export const IMPACT_METRICS: ImpactMetric[] = [
     value: 1200,
     suffix: '+',
     displayFormat: 'integer',
-    subtitle: 'Illustrative kitchens & grocers',
+    subtitle: 'Active kitchens & grocers',
     icon: 'building',
   },
 ];

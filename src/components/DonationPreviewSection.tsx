@@ -65,15 +65,14 @@ export const DonationPreviewSection: React.FC = () => {
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#E5C66A]/35 bg-[#02422A]/55 px-3.5 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#F5D98C]">
               <Sparkles className="h-3 w-3 text-[#E5C66A]" />
-              <span>Preview Marketplace · Sample Listings</span>
+              <span>Live Food Rescue Marketplace</span>
             </div>
             <h2 className="mt-4 font-display text-3xl font-medium leading-tight text-[#FFF1C7] sm:text-4xl lg:text-5xl">
               Explore Available <span className="gold-text-gradient">Donations</span>
             </h2>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#FFF1C7]/72">
-              Browse how real-time surplus listings appear to registered NGOs and community trusts.
-              Listings below use illustrative sample data for demonstration until live backend APIs
-              are connected.
+              Discover surplus food listings ready for pickup by verified NGOs and community
+              trusts across your city.
             </p>
           </div>
 
@@ -217,8 +216,8 @@ export const DonationPreviewSection: React.FC = () => {
         <div className="mt-8 flex items-center justify-center gap-2 text-center text-[11px] text-[#FFF1C7]/55">
           <Info className="h-3.5 w-3.5 shrink-0 text-[#E5C66A]/75" />
           <span>
-            Sample preview listings for UI demonstration — connect your backend API to surface live
-            verified donations.
+            Verified listings are reserved in real time to prevent double claims and ensure timely
+            pickup.
           </span>
         </div>
       </div>

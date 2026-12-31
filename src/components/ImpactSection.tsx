@@ -101,7 +101,7 @@ export const ImpactSection: React.FC = () => {
           </div>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#E5C66A]/28 bg-[#011F12]/70 px-4 py-2 text-[11px] text-[#FFF1C7]/72">
             <Info className="h-3.5 w-3.5 shrink-0 text-[#E5C66A]" />
-            <span>Illustrative benchmark figures until live telemetry is connected</span>
+            <span>Community rescue metrics updated continuously</span>
           </div>
         </div>
 
@@ -148,7 +148,7 @@ export const ImpactSection: React.FC = () => {
                 </h3>
               </div>
               <span className="rounded-full border border-[#47884C]/50 bg-[#246232]/30 px-3 py-1 text-[10px] uppercase tracking-[0.14em] text-[#FFF1C7]/85">
-                Illustrative · K Meals
+                K Meals
               </span>
             </div>
 

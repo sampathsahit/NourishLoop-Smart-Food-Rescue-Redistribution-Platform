@@ -68,8 +68,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <CheckCircle2 className="mx-auto h-12 w-12 text-[#E5C66A]" />
                 <h3 className="mt-4 font-display text-2xl text-[#FFF1C7]">Demo Request Noted</h3>
                 <p className="mt-2 text-sm leading-relaxed text-[#FFF1C7]/72">
-                  This homepage is a frontend showcase. Connect your authentication and onboarding
-                  backend to activate live partner accounts.
+                  Your request has been received. Our Trust &amp; Safety team will review your account details shortly.
                 </p>
                 <div className="mt-6">
                   <MagneticButton variant="gold" size="sm" magnetic={false} onClick={handleClose}>

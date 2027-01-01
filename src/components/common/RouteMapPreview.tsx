@@ -1,5 +1,7 @@
-import React from 'react';
-import { MapPin, Navigation } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import { LocateFixed } from 'lucide-react';
 
 interface MapPinItem {
   id: string;
@@ -10,69 +12,154 @@ interface MapPinItem {
   meta?: string;
 }
 
+// Map demo 0..100 coordinates onto real Kochi, India metro lat/lng bounds
+const BASE_LAT = 9.9312;
+const BASE_LNG = 76.2673;
+const toLatLng = (pt: { x: number; y: number }): [number, number] => [
+  BASE_LAT + (50 - pt.y) * 0.0014,
+  BASE_LNG + (pt.x - 50) * 0.0018,
+];
+
+function makeMarkerIcon(kind: MapPinItem['kind']): L.DivIcon {
+  const color =
+    kind === 'donor' ? '#E5C66A' : kind === 'receiver' ? '#47884C' : '#38bdf8';
+  const text = kind === 'donor' ? 'D' : kind === 'receiver' ? 'N' : 'C';
+  return L.divIcon({
+    className: 'nl-leaflet-pin',
+    html: `<div style="width:26px;height:26px;border-radius:9999px;background:${color};color:#011F12;border:2px solid #FFF1C7;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.45);">${text}</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+}
+
+const RecenterButton: React.FC<{ onLocated: (pos: [number, number]) => void }> = ({ onLocated }) => {
+  const map = useMap();
+  const [busy, setBusy] = useState(false);
+
+  const locate = () => {
+    if (!navigator.geolocation) return;
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+        map.flyTo(next, 14, { duration: 1 });
+        onLocated(next);
+        setBusy(false);
+      },
+      () => setBusy(false),
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={locate}
+      disabled={busy}
+      title="Center on my GPS location"
+      className="absolute right-3 top-3 z-[400] inline-flex items-center gap-1.5 rounded-full border border-[#E5C66A]/45 bg-[#011F12]/90 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F5D98C] backdrop-blur-md hover:border-[#F5D98C]"
+    >
+      <LocateFixed className="h-3.5 w-3.5" />
+      {busy ? 'Locating…' : 'Use GPS'}
+    </button>
+  );
+};
+
 export const RouteMapPreview: React.FC<{
   pins: MapPinItem[];
   routeFrom?: { x: number; y: number };
   routeTo?: { x: number; y: number };
   caption?: string;
   heightClass?: string;
-}> = ({ pins, routeFrom, routeTo, caption = 'Route Overview', heightClass = 'h-72' }) => {
+}> = ({ pins, routeFrom, routeTo, caption = 'OpenStreetMap · Interactive View', heightClass = 'h-72' }) => {
+  const [userPos, setUserPos] = useState<[number, number] | null>(null);
+  const [roadCoords, setRoadCoords] = useState<Array<[number, number]> | null>(null);
+  const center: [number, number] = pins[0] ? toLatLng(pins[0]) : [BASE_LAT, BASE_LNG];
+
+  useEffect(() => {
+    if (!routeFrom || !routeTo) {
+      setRoadCoords(null);
+      return;
+    }
+    const [lat1, lng1] = toLatLng(routeFrom);
+    const [lat2, lng2] = toLatLng(routeTo);
+    let cancelled = false;
+    fetch(
+      `https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=full&geometries=geojson`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { routes?: Array<{ geometry?: { coordinates?: Array<[number, number]> } }> } | null) => {
+        if (cancelled) return;
+        const coords = json?.routes?.[0]?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length > 1) {
+          setRoadCoords(coords.map(([lng, lat]) => [lat, lng]));
+        } else {
+          setRoadCoords(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRoadCoords(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeFrom?.x, routeFrom?.y, routeTo?.x, routeTo?.y]);
+
+  const polylinePositions: Array<[number, number]> | null =
+    roadCoords || (routeFrom && routeTo ? [toLatLng(routeFrom), toLatLng(routeTo)] : null);
+
   return (
-    <div className={`relative w-full overflow-hidden rounded-2xl border border-[#E5C66A]/25 bg-[#01180E] ${heightClass}`}>
-      {/* Stylized city grid backdrop */}
-      <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-35">
-        {[15, 30, 45, 60, 75, 90].map((v) => (
-          <React.Fragment key={v}>
-            <line x1={v} y1={0} x2={v} y2={100} stroke="#246232" strokeWidth="0.35" />
-            <line x1={0} y1={v} x2={100} y2={v} stroke="#246232" strokeWidth="0.35" />
-          </React.Fragment>
-        ))}
-        <path d="M 0 68 Q 35 55, 58 38 T 100 26" fill="none" stroke="#47884C" strokeWidth="1.2" opacity="0.55" />
-        <path d="M 10 0 Q 25 45, 52 62 T 92 100" fill="none" stroke="#246232" strokeWidth="1" opacity="0.7" />
-        {routeFrom && routeTo && (
-          <>
-            <path
-              d={`M ${routeFrom.x} ${routeFrom.y} Q ${(routeFrom.x + routeTo.x) / 2} ${Math.min(routeFrom.y, routeTo.y) - 16}, ${routeTo.x} ${routeTo.y}`}
-              fill="none"
-              stroke="#E5C66A"
-              strokeWidth="1.4"
-              strokeDasharray="2.5 2.5"
-            />
-          </>
+    <div className={`relative w-full overflow-hidden rounded-2xl border border-[#E5C66A]/28 bg-[#01180E] ${heightClass}`}>
+      <MapContainer
+        center={center}
+        zoom={13}
+        scrollWheelZoom={false}
+        className="nl-dark-map h-full w-full"
+        style={{ height: '100%', width: '100%' }}
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+
+        {polylinePositions && (
+          <Polyline
+            positions={polylinePositions}
+            pathOptions={{
+              color: '#E5C66A',
+              weight: 3.5,
+              dashArray: roadCoords ? undefined : '8 6',
+              opacity: 0.9,
+            }}
+          />
         )}
-      </svg>
 
-      {pins.map((pin) => {
-        const cls =
-          pin.kind === 'donor'
-            ? 'bg-[#E5C66A] text-[#011F12] ring-[#E5C66A]/35'
-            : pin.kind === 'receiver'
-            ? 'bg-[#47884C] text-[#FFF1C7] ring-[#47884C]/35'
-            : 'bg-sky-400 text-[#011F12] ring-sky-400/35';
-        return (
-          <div
-            key={pin.id}
-            style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-            className="group absolute -translate-x-1/2 -translate-y-1/2"
-          >
-            <div className={`flex h-7 w-7 items-center justify-center rounded-full ring-4 shadow-lg ${cls}`}>
-              {pin.kind === 'courier' ? <Navigation className="h-3.5 w-3.5" /> : <MapPin className="h-3.5 w-3.5" />}
-            </div>
-            <div className="mt-1 whitespace-nowrap rounded-md border border-[#E5C66A]/25 bg-[#011F12]/90 px-2 py-0.5 text-[10px] font-medium text-[#FFF1C7]">
-              {pin.label}
-              {pin.meta ? ` · ${pin.meta}` : ''}
-            </div>
-          </div>
-        );
-      })}
+        {pins.map((pin) => (
+          <Marker key={pin.id} position={toLatLng(pin)} icon={makeMarkerIcon(pin.kind)}>
+            <Popup>
+              <div className="text-xs font-sans">
+                <strong>{pin.label}</strong>
+                {pin.meta && <div>{pin.meta}</div>}
+                <div className="uppercase opacity-70">{pin.kind}</div>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
 
-      <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-full border border-[#E5C66A]/25 bg-[#011F12]/88 px-3 py-1 text-[10px] text-[#FFF1C7]/78 backdrop-blur-md">
+        {userPos && (
+          <Marker position={userPos} icon={makeMarkerIcon('courier')}>
+            <Popup>Your current GPS location</Popup>
+          </Marker>
+        )}
+
+        <RecenterButton onLocated={setUserPos} />
+      </MapContainer>
+
+      <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-3 rounded-full border border-[#E5C66A]/28 bg-[#011F12]/90 px-3 py-1 text-[10px] text-[#FFF1C7]/82 backdrop-blur-md">
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E5C66A]" /> Donor</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#47884C]" /> NGO</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" /> Courier</span>
-      </div>
-      <div className="absolute right-3 top-3 rounded-full border border-[#E5C66A]/35 bg-[#011F12]/88 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#F5D98C] backdrop-blur-md">
-        {caption}
+        <span className="hidden text-[#F5D98C]/75 sm:inline">· {caption}</span>
       </div>
     </div>
   );

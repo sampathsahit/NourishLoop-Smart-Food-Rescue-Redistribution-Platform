@@ -1,10 +1,13 @@
 import secrets
+import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.permissions import ROLE_ADMIN, ROLE_DONOR
 from app.database.connection import get_db
 from app.dependencies.auth import get_current_user, require_roles
@@ -19,7 +22,7 @@ from app.models.donation import (
     PickupLocation,
 )
 from app.models.organization import OrganizationMember
-from app.schemas.common import DonationCancelRequest, DonationCreateRequest
+from app.schemas.common import DonationCancelRequest, DonationCreateRequest, DonationUpdateRequest
 
 router = APIRouter(prefix="/donations", tags=["Donations"])
 
@@ -283,6 +286,74 @@ def get_donation(donation_id: str, _: User = Depends(get_current_user), db: Sess
     if not d:
         raise HTTPException(status_code=404, detail="Donation not found.")
     return _serialize_donation(d, db)
+
+
+@router.patch("/{donation_id}")
+def update_donation(
+    donation_id: str,
+    payload: DonationUpdateRequest,
+    user: User = Depends(require_roles(ROLE_DONOR, ROLE_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    d = db.get(Donation, donation_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if user.role.name != ROLE_ADMIN and d.donor_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Not permitted to edit this donation.")
+    if d.status not in ("DRAFT", "POSTED"):
+        raise HTTPException(status_code=400, detail=f"Cannot edit donation in status {d.status}.")
+    updates = payload.model_dump(exclude_unset=True)
+    for key, value in updates.items():
+        setattr(d, key, value)
+        if key == "quantity_kg" and value is not None:
+            d.available_quantity_kg = value
+    db.add(
+        DonationStatusHistory(
+            donation_id=d.id,
+            actor_id=user.id,
+            from_status=d.status,
+            to_status=d.status,
+            note=f"Updated fields: {', '.join(updates.keys()) or 'none'}",
+        )
+    )
+    db.commit()
+    db.refresh(d)
+    return _serialize_donation(d, db)
+
+
+@router.post("/{donation_id}/images", status_code=201)
+async def upload_donation_image(
+    donation_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles(ROLE_DONOR, ROLE_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    d = db.get(Donation, donation_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if user.role.name != ROLE_ADMIN and d.donor_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Not permitted to upload images for this donation.")
+    settings = get_settings()
+    orig_name = Path(file.filename or "food.jpg").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        raise HTTPException(status_code=400, detail="Allowed image types: PNG, JPG, JPEG, WEBP.")
+    data = await file.read()
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(data) == 0 or len(data) > max_bytes:
+        raise HTTPException(status_code=400, detail=f"Image must be between 1 byte and {settings.MAX_UPLOAD_SIZE_MB} MB.")
+    folder = settings.upload_path / "donations" / d.id
+    folder.mkdir(parents=True, exist_ok=True)
+    safe_name = f"{uuid.uuid4().hex}{ext}"
+    target = (folder / safe_name).resolve()
+    if not str(target).startswith(str(settings.upload_path.resolve())):
+        raise HTTPException(status_code=400, detail="Invalid upload path.")
+    target.write_bytes(data)
+    img = DonationImage(donation_id=d.id, image_url=f"donations/{d.id}/{safe_name}", is_primary=len(d.images) == 0)
+    db.add(img)
+    db.commit()
+    db.refresh(img)
+    return {"id": img.id, "donation_id": d.id, "image_url": img.image_url, "is_primary": img.is_primary}
 
 
 @router.delete("/{donation_id}")

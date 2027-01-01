@@ -14,8 +14,10 @@ from app.models.delivery import DeliveryAssignment
 from app.models.donation import Donation
 from app.models.inventory import DistributionItem, DistributionRecord, InventoryMovement, InventoryRecord
 from app.models.matching import DonationClaim
+from app.models.infrastructure import PlatformSetting
 from app.models.verification import AccountSuspension, AdminAuditLog, VerificationRequest
 from app.schemas.common import (
+    AdminSettingsUpdateRequest,
     ComplaintCreateRequest,
     ComplaintUpdateRequest,
     DistributionCreateRequest,
@@ -308,3 +310,98 @@ def restore_user(user_id: str, admin: User = Depends(require_roles(ROLE_ADMIN)),
     db.add(AdminAuditLog(actor_id=admin.id, action="USER_RESTORED", target_type="user", target_id=u.id, previous_status=prev, new_status="VERIFIED", details="Account restored by admin."))
     db.commit()
     return {"id": u.id, "verification_status": u.verification_status}
+
+
+@router.get("/admin/settings")
+def get_admin_settings(_: User = Depends(require_roles(ROLE_ADMIN)), db: Session = Depends(get_db)):
+    settings = get_settings()
+    rows = db.execute(select(PlatformSetting)).scalars().all()
+    data = {
+        "meal_conversion_factor": settings.MEAL_CONVERSION_FACTOR,
+        "co2_kg_per_kg_food": settings.CO2_KG_PER_KG_FOOD,
+        "reverification_cycle_days": settings.REVERIFICATION_CYCLE_DAYS,
+    }
+    for r in rows:
+        data[r.key] = r.value_json
+    return data
+
+
+@router.patch("/admin/settings")
+def update_admin_settings(
+    payload: AdminSettingsUpdateRequest,
+    admin: User = Depends(require_roles(ROLE_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    for key, val in payload.settings.items():
+        row = db.execute(select(PlatformSetting).where(PlatformSetting.key == key)).scalar_one_or_none()
+        if row:
+            row.value_json = val
+        else:
+            db.add(PlatformSetting(key=key, value_json=val, description=f"Updated by admin {admin.email}"))
+    db.add(
+        AdminAuditLog(
+            actor_id=admin.id,
+            action="SETTINGS_UPDATED",
+            target_type="platform_settings",
+            target_id="global",
+            details=f"Updated keys: {', '.join(payload.settings.keys())}",
+        )
+    )
+    db.commit()
+    return {"updated_keys": list(payload.settings.keys()), "settings": payload.settings}
+
+
+@router.get("/admin/claims")
+def admin_list_claims(_: User = Depends(require_roles(ROLE_ADMIN)), db: Session = Depends(get_db)):
+    rows = db.execute(select(DonationClaim).order_by(DonationClaim.created_at.desc()).limit(100)).scalars().all()
+    return [
+        {
+            "id": c.id,
+            "donation_id": c.donation_id,
+            "receiver_user_id": c.receiver_user_id,
+            "claimed_quantity_kg": c.claimed_quantity_kg,
+            "needs_delivery_partner": c.needs_delivery_partner,
+            "status": c.status,
+            "created_at": c.created_at,
+        }
+        for c in rows
+    ]
+
+
+@router.get("/admin/deliveries")
+def admin_list_deliveries(_: User = Depends(require_roles(ROLE_ADMIN)), db: Session = Depends(get_db)):
+    rows = db.execute(select(DeliveryAssignment).order_by(DeliveryAssignment.created_at.desc()).limit(100)).scalars().all()
+    return [
+        {
+            "id": m.id,
+            "mission_code": m.mission_code,
+            "donation_id": m.donation_id,
+            "partner_id": m.partner_id,
+            "status": m.status,
+            "urgency": m.urgency,
+            "distance_km": m.distance_km,
+            "eta_minutes": m.eta_minutes,
+            "estimated_earnings": m.estimated_earnings,
+            "created_at": m.created_at,
+        }
+        for m in rows
+    ]
+
+
+@router.get("/admin/analytics")
+def admin_analytics(_: User = Depends(require_roles(ROLE_ADMIN)), db: Session = Depends(get_db)):
+    settings = get_settings()
+    by_status_rows = db.execute(
+        select(Donation.status, func.count(Donation.id), func.coalesce(func.sum(Donation.quantity_kg), 0.0))
+        .group_by(Donation.status)
+    ).all()
+    total_kg = sum(float(r[2]) for r in by_status_rows)
+    return {
+        "total_food_rescued_kg": round(total_kg, 1),
+        "estimated_meals": int(round(total_kg * settings.MEAL_CONVERSION_FACTOR)),
+        "estimated_co2_saved_kg": round(total_kg * settings.CO2_KG_PER_KG_FOOD, 1),
+        "donations_by_status": [
+            {"status": r[0], "count": int(r[1]), "quantity_kg": round(float(r[2]), 1)}
+            for r in by_status_rows
+        ],
+    }

@@ -1,4 +1,13 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+.nl-dark-map .leaflet-tile-pane {
+  filter: brightness(0.76) contrast(1.08) saturate(0.75) hue-rotate(8deg);
+}
+.nl-leaflet-pin {
+  background: transparent;
+  border: none;
+}
 
 @theme {
   --color-forest-deep: #011f12;

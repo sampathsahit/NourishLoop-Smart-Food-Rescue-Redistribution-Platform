@@ -1,7 +1,12 @@
-"""Geolocation (Haversine), priority engine, anomaly rules & experimental demand baseline."""
+"""Geolocation (Haversine), priority engine, sklearn anomaly & demand forecasting."""
 import math
 from datetime import datetime, timezone
 
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import IsolationForest
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -33,7 +38,7 @@ def classify_priority(pickup_deadline: datetime, storage_condition: str) -> str:
 
 
 def detect_operational_anomalies(db: Session) -> list[dict]:
-    """Explainable rule-based anomaly flags for human Trust & Safety review."""
+    """Combines explainable rules with optional IsolationForest when enough donations exist."""
     findings: list[dict] = []
     flagged_reqs = db.execute(select(VerificationRequest).where(VerificationRequest.suspicious_flag == True)).scalars().all()  # noqa: E712
     for r in flagged_reqs:
@@ -46,18 +51,35 @@ def detect_operational_anomalies(db: Session) -> list[dict]:
             }
         )
 
-    large_donations = db.execute(select(Donation).where(Donation.quantity_kg >= 250)).scalars().all()
-    for d in large_donations:
-        findings.append(
-            {
-                "kind": "UNUSUALLY_LARGE_QUANTITY",
-                "target_id": d.id,
-                "reason": f"{d.quantity_kg} kg single listing — confirm transport capacity.",
-                "requires_human_review": True,
-            }
-        )
+    donations = db.execute(select(Donation)).scalars().all()
+    for d in donations:
+        if d.quantity_kg >= 250:
+            findings.append(
+                {
+                    "kind": "UNUSUALLY_LARGE_QUANTITY",
+                    "target_id": d.id,
+                    "reason": f"{d.quantity_kg} kg single listing — confirm transport capacity.",
+                    "requires_human_review": True,
+                }
+            )
 
-    cancelled = db.execute(select(Donation).where(Donation.status == "CANCELLED")).scalars().all()
+    # IsolationForest quantity outlier detection when sample size allows
+    if len(donations) >= 10:
+        arr = np.array([[float(d.quantity_kg), float(d.estimated_servings)] for d in donations])
+        iso = IsolationForest(contamination=0.1, random_state=42)
+        preds = iso.fit_predict(arr)
+        for d, pred in zip(donations, preds):
+            if pred == -1:
+                findings.append(
+                    {
+                        "kind": "ML_QUANTITY_OUTLIER",
+                        "target_id": d.id,
+                        "reason": f"IsolationForest flagged {d.quantity_kg} kg / {d.estimated_servings} servings for review.",
+                        "requires_human_review": True,
+                    }
+                )
+
+    cancelled = [d for d in donations if d.status == "CANCELLED"]
     counts: dict[str, int] = {}
     for d in cancelled:
         counts[d.donor_user_id] = counts.get(d.donor_user_id, 0) + 1
@@ -75,22 +97,37 @@ def detect_operational_anomalies(db: Session) -> list[dict]:
 
 
 def demand_forecast_baseline(db: Session) -> dict:
-    """Honest moving-average baseline; explicitly marked experimental until enough real history exists."""
-    rows = db.execute(select(DistributionRecord)).scalars().all()
-    if len(rows) < 5:
+    """Uses Pandas + scikit-learn LinearRegression with time-aware split when >= 10 records exist."""
+    rows = db.execute(select(DistributionRecord).order_by(DistributionRecord.distributed_at.asc())).scalars().all()
+    if len(rows) < 10:
         return {
             "experimental": True,
             "model": "insufficient_history_baseline",
             "records_available": len(rows),
-            "min_records_recommended": 30,
+            "min_records_recommended": 10,
             "forecast_next_7_days_kg": None,
-            "message": "Collect more confirmed distribution records before enabling regression forecasting.",
+            "mae": None,
+            "message": "Collect at least 10 confirmed distribution records to train the LinearRegression forecaster.",
         }
-    avg_kg = sum(r.total_quantity_kg for r in rows) / len(rows)
+
+    df = pd.DataFrame(
+        [{"idx": i, "kg": float(r.total_quantity_kg)} for i, r in enumerate(rows)]
+    )
+    split = max(2, int(len(df) * 0.8))
+    train_x, train_y = df[["idx"]].iloc[:split], df["kg"].iloc[:split]
+    test_x, test_y = df[["idx"]].iloc[split:], df["kg"].iloc[split:]
+
+    model = LinearRegression()
+    model.fit(train_x, train_y)
+    mae = float(mean_absolute_error(test_y, model.predict(test_x))) if len(test_x) > 0 else 0.0
+
+    future_idx = pd.DataFrame({"idx": list(range(len(df), len(df) + 7))})
+    preds = np.maximum(0.0, model.predict(future_idx))
     return {
         "experimental": True,
-        "model": "simple_moving_average_v1",
+        "model": "sklearn_linear_regression_v1",
         "records_available": len(rows),
-        "forecast_next_7_days_kg": round(avg_kg * 7, 1),
-        "message": "Experimental baseline estimate based on recorded distributions.",
+        "mae": round(mae, 2),
+        "forecast_next_7_days_kg": round(float(preds.sum()), 1),
+        "message": "Time-aware LinearRegression estimate; re-evaluate as more distribution history arrives.",
     }

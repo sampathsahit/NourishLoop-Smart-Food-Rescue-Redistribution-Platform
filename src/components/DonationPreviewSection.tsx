@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Clock,
@@ -14,6 +14,7 @@ import {
   DonationListing,
   SAMPLE_DONATIONS,
 } from '../data/nourishData';
+import { isLiveApiConfigured, nourishApi } from '../services/apiClient';
 import { MagneticButton } from './MagneticButton';
 
 const CATEGORIES: DonationCategory[] = [
@@ -35,10 +36,50 @@ export const DonationPreviewSection: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeListing, setActiveListing] = useState<DonationListing | null>(null);
   const [claimedIds, setClaimedIds] = useState<string[]>([]);
+  const [liveListings, setLiveListings] = useState<DonationListing[] | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLiveApiConfigured) return;
+    let cancelled = false;
+    nourishApi
+      .publicDonations()
+      .then((rows) => {
+        if (cancelled) return;
+        const mapped: DonationListing[] = rows.map((r, i) => ({
+          id: String(r.id || `live-${i}`),
+          title: String(r.title || 'Surplus Food Donation'),
+          donor: String(r.reference_code || 'Verified Donor'),
+          location: String(r.city || 'Nearby'),
+          distance: 'Live listing',
+          quantity: `${Number(r.quantity_kg || 0)} kg`,
+          mealsEstimate: Number(r.estimated_servings || Math.round(Number(r.quantity_kg || 0) * 2.8)),
+          deadline: r.pickup_deadline ? new Date(String(r.pickup_deadline)).toLocaleString() : 'Pickup soon',
+          category: (['Prepared Meals', 'Fresh Produce', 'Bakery', 'Event Surplus'].includes(String(r.category))
+            ? String(r.category)
+            : 'Prepared Meals') as Exclude<DonationCategory, 'All'>,
+          status: 'Available',
+          dietary: Array.isArray(r.dietary_tags) && r.dietary_tags.length > 0 ? r.dietary_tags.join(', ') : 'Verified Listing',
+          image: r.image_url ? String(r.image_url) : SAMPLE_DONATIONS[i % SAMPLE_DONATIONS.length].image,
+          notes: `Storage: ${String(r.storage_condition || 'Handled per safety standards')}. Sign in as a verified NGO to claim.`,
+        }));
+        setLiveListings(mapped);
+        setLiveError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLiveError(err instanceof Error ? err.message : 'Could not load live donations from API.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sourceListings = isLiveApiConfigured && liveListings !== null ? liveListings : SAMPLE_DONATIONS;
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return SAMPLE_DONATIONS.filter((item) => {
+    return sourceListings.filter((item) => {
       const catMatch = selectedCategory === 'All' || item.category === selectedCategory;
       const textMatch =
         !q ||
@@ -47,7 +88,7 @@ export const DonationPreviewSection: React.FC = () => {
         item.location.toLowerCase().includes(q);
       return catMatch && textMatch;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, sourceListings]);
 
   const handleReserveSample = (id: string) => {
     setClaimedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -110,6 +151,12 @@ export const DonationPreviewSection: React.FC = () => {
             );
           })}
         </div>
+
+        {liveError && (
+          <div className="mt-6 rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            Live donations feed unavailable: {liveError}
+          </div>
+        )}
 
         {/* Listings Grid */}
         <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">

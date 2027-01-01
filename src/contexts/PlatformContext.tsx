@@ -20,6 +20,8 @@ import type {
   VerificationStatus,
 } from '../types/platform';
 import { loadPlatformState, resetPlatformState, savePlatformState } from '../services/storageService';
+import { getStoredTokens, isLiveApiConfigured, nourishApi } from '../services/apiClient';
+import { NourishWsClient } from '../services/wsClient';
 import { checkSafetyChecklistWarnings, computeUrgency } from '../utils/helpers';
 
 export interface ActionResult {
@@ -53,6 +55,10 @@ interface RegisterPayload {
 interface PlatformContextValue {
   state: PlatformState;
   currentUser: PlatformUser | null;
+  isLiveApi: boolean;
+  apiLoading: boolean;
+  apiError: string | null;
+  wsConnected: boolean;
   toast: { id: number; type: 'success' | 'error' | 'info'; message: string } | null;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   dismissToast: () => void;
@@ -110,10 +116,79 @@ const genOtp = () => String(Math.floor(1000 + Math.random() * 9000));
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PlatformState>(() => loadPlatformState());
   const [toast, setToast] = useState<{ id: number; type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [apiLoading, setApiLoading] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
 
   useEffect(() => {
     savePlatformState(state);
   }, [state]);
+
+  // Live API session restoration + real-time WebSocket subscription when VITE_API_BASE_URL is configured
+  useEffect(() => {
+    if (!isLiveApiConfigured) return;
+    const { accessToken } = getStoredTokens();
+    if (!accessToken) return;
+
+    let cancelled = false;
+    setApiLoading(true);
+    setApiError(null);
+    nourishApi
+      .me()
+      .then((me) => {
+        if (cancelled) return;
+        const role = String(me.role || 'donor') as UserRole;
+        const email = String(me.email || '');
+        setState((prev) => {
+          const matched = prev.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+          if (matched) {
+            return {
+              ...prev,
+              currentUserId: matched.id,
+              users: prev.users.map((u) =>
+                u.id === matched.id
+                  ? {
+                      ...u,
+                      emailVerified: Boolean(me.email_verified ?? u.emailVerified),
+                      phoneVerified: Boolean(me.phone_verified ?? u.phoneVerified),
+                      lastActiveAt: nowIso(),
+                    }
+                  : u
+              ),
+            };
+          }
+          return prev;
+        });
+        if (role === 'receiver' || role === 'donor' || role === 'admin') {
+          void nourishApi.listNotifications().catch(() => null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setApiError(err instanceof Error ? err.message : 'Unable to restore live API session.');
+      })
+      .finally(() => {
+        if (!cancelled) setApiLoading(false);
+      });
+
+    const wsClient = new NourishWsClient(
+      accessToken,
+      (event) => {
+        const title = String(event.title || event.type || 'Live update');
+        const message = String(event.message || '');
+        if (message) {
+          setToast({ id: Date.now(), type: 'info', message: `${title}: ${message}` });
+        }
+      },
+      (connected) => setWsConnected(connected)
+    );
+    wsClient.connect();
+
+    return () => {
+      cancelled = true;
+      wsClient.disconnect();
+    };
+  }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now();
@@ -216,6 +291,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const logout = useCallback(() => {
+    if (isLiveApiConfigured) {
+      void nourishApi.logout().catch(() => undefined);
+    }
+    setWsConnected(false);
     setState((prev) => ({ ...prev, currentUserId: null }));
     showToast('You have been signed out.', 'info');
   }, [showToast]);
@@ -1329,6 +1408,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       value={{
         state,
         currentUser,
+        isLiveApi: isLiveApiConfigured,
+        apiLoading,
+        apiError,
+        wsConnected,
         toast,
         showToast,
         dismissToast,

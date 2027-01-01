@@ -7,6 +7,7 @@ import {
   IMPACT_TREND_DATA,
   ImpactMetric,
 } from '../data/nourishData';
+import { isLiveApiConfigured, nourishApi } from '../services/apiClient';
 
 const ICON_MAP = {
   utensils: Utensils,
@@ -52,6 +53,36 @@ const AnimatedCounter: React.FC<{ metric: ImpactMetric; start: boolean }> = ({ m
 export const ImpactSection: React.FC = () => {
   const ref = useRef<HTMLElement | null>(null);
   const inView = useInView(ref, { once: true, amount: 0.25 });
+  const [metrics, setMetrics] = useState<ImpactMetric[]>(IMPACT_METRICS);
+
+  useEffect(() => {
+    if (!isLiveApiConfigured) return;
+    let cancelled = false;
+    nourishApi
+      .analyticsSummary()
+      .then((data) => {
+        if (cancelled) return;
+        const meals = Number(data.estimated_meals ?? 0);
+        const rescuedKg = Number(data.total_food_rescued_kg ?? 0);
+        const donations = Number(data.total_donations ?? 0);
+        if (meals > 0 || rescuedKg > 0 || donations > 0) {
+          setMetrics(
+            IMPACT_METRICS.map((m) => {
+              if (m.id === 'meals') return { ...m, value: meals, suffix: '+', displayFormat: 'integer' };
+              if (m.id === 'food') return { ...m, value: Math.round(rescuedKg), suffix: ' kg', displayFormat: 'integer' };
+              if (m.id === 'donors') return { ...m, value: donations, suffix: '+', displayFormat: 'integer' };
+              return m;
+            })
+          );
+        }
+      })
+      .catch(() => {
+        // Keep baseline illustrative figures when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Build SVG path for monthly meals growth chart (viewBox 0 0 600 220)
   const maxVal = 360;
@@ -107,7 +138,7 @@ export const ImpactSection: React.FC = () => {
 
         {/* 4 Animated KPI Metric Cards */}
         <div className="mt-12 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {IMPACT_METRICS.map((metric, idx) => {
+          {metrics.map((metric, idx) => {
             const Icon = ICON_MAP[metric.icon];
             return (
               <motion.div

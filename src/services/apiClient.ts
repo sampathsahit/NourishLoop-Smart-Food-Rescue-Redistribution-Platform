@@ -3,7 +3,9 @@
  * Includes automatic refresh-token rotation retry on 401 responses.
  */
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000/api/v1';
+const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '';
+export const isLiveApiConfigured = Boolean(RAW_API_BASE_URL);
+const API_BASE_URL = RAW_API_BASE_URL || 'http://localhost:8000/api/v1';
 
 const ACCESS_KEY = 'nl_api_access_token';
 const REFRESH_KEY = 'nl_api_refresh_token';
@@ -27,12 +29,12 @@ export function clearStoredTokens() {
 
 async function tryRefreshTokens(): Promise<string | null> {
   const { refreshToken } = getStoredTokens();
-  if (!refreshToken) return null;
   try {
     const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
     });
     if (!res.ok) {
       clearStoredTokens();
@@ -58,6 +60,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retryO
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
+    credentials: 'include',
     headers,
   });
 
@@ -84,10 +87,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retryO
 export const nourishApi = {
   health: () => fetch(`${API_BASE_URL.replace('/api/v1', '')}/health`).then((r) => r.json()),
   readiness: () => fetch(`${API_BASE_URL.replace('/api/v1', '')}/health/ready`).then((r) => r.json()),
-  login: async (identifier: string, password: string) => {
+  login: async (identifier: string, password: string, otpCode?: string) => {
     const data = await apiRequest<{ access_token: string; refresh_token: string; user: Record<string, unknown> }>(
       '/auth/login',
-      { method: 'POST', body: JSON.stringify({ identifier, password }) },
+      { method: 'POST', body: JSON.stringify({ identifier, password, otp_code: otpCode }) },
       false
     );
     setStoredTokens(data.access_token, data.refresh_token);
@@ -151,5 +154,26 @@ export const nourishApi = {
       `/admin/donations/${id}/flag?flagged=${flagged}&reason=${encodeURIComponent(reason)}`,
       { method: 'POST' }
     ),
+  updateDonation: (id: string, payload: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/donations/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  uploadDonationImage: (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest<Record<string, unknown>>(`/donations/${id}/images`, { method: 'POST', body: form });
+  },
+  uploadVerificationDocument: (label: string, category: string, maskedRef: string, file: File) => {
+    const form = new FormData();
+    form.append('label', label);
+    form.append('category', category);
+    form.append('masked_ref', maskedRef);
+    form.append('file', file);
+    return apiRequest<Record<string, unknown>>('/uploads/verification-document', { method: 'POST', body: form });
+  },
+  adminSettings: () => apiRequest<Record<string, unknown>>('/admin/settings'),
+  updateAdminSettings: (payload: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>('/admin/settings', { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminClaims: () => apiRequest<Array<Record<string, unknown>>>('/admin/claims'),
+  adminDeliveries: () => apiRequest<Array<Record<string, unknown>>>('/admin/deliveries'),
+  adminAnalytics: () => apiRequest<Record<string, unknown>>('/admin/analytics'),
   analyticsSummary: () => apiRequest<Record<string, unknown>>('/analytics/summary', {}, false),
 };

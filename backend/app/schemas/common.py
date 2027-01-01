@@ -39,10 +39,11 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=190)
     password: str = Field(min_length=1, max_length=128)
+    otp_code: str | None = Field(default=None, max_length=8)
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -123,6 +124,26 @@ class DonationCreateRequest(BaseModel):
 
 class DonationCancelRequest(BaseModel):
     reason: str = "Cancelled by donor"
+
+
+class DonationUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=200)
+    description: str | None = None
+    quantity: float | None = Field(default=None, gt=0)
+    quantity_kg: float | None = Field(default=None, gt=0)
+    estimated_servings: int | None = Field(default=None, gt=0)
+    pickup_start: datetime | None = None
+    pickup_deadline: datetime | None = None
+    safe_use_deadline: datetime | None = None
+    storage_condition: str | None = None
+    temperature_note: str | None = None
+    packaging_info: str | None = None
+    handling_instructions: str | None = None
+    dietary_tags: list[str] | None = None
+
+
+class AdminSettingsUpdateRequest(BaseModel):
+    settings: dict[str, Any]
 
 
 # --- CLAIMS & REQUESTS ---

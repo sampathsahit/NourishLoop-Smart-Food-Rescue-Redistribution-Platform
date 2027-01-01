@@ -3,21 +3,35 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { AuthShell } from './AuthShell';
 import { usePlatform } from '../../contexts/PlatformContext';
+import { isLiveApiConfigured, nourishApi } from '../../services/apiClient';
 import { inputCls, labelCls, primaryBtnCls } from '../../components/common/UI';
 
 export const AdminLoginPage: React.FC = () => {
   const { login } = usePlatform();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('admin@nourishloop.demo');
-  const [password, setPassword] = useState('demo-admin');
-  const [otp, setOtp] = useState('123456');
+  const [email, setEmail] = useState(import.meta.env.PROD ? '' : 'admin@nourishloop.demo');
+  const [password, setPassword] = useState(import.meta.env.PROD ? '' : 'demo-admin');
+  const [otp, setOtp] = useState(import.meta.env.PROD ? '' : '123456');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (isLiveApiConfigured) {
+      try {
+        const res = await nourishApi.login(email, password, otp);
+        if (String(res.user?.role || '') !== 'admin') {
+          setError('Restricted portal: this account does not have administrator privileges.');
+          return;
+        }
+        navigate('/admin/dashboard');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Administrator sign in failed.');
+      }
+      return;
+    }
     const res = login(email, password, 'admin', otp);
     if (!res.ok) {
       setError(res.message);
@@ -33,12 +47,14 @@ export const AdminLoginPage: React.FC = () => {
       subtitle="Authorized Trust & Safety administrators only. Public administrator registration is disabled."
     >
       <form onSubmit={handleSubmit} className="luxury-card space-y-4 rounded-3xl border-[#E5C66A]/35 p-6 sm:p-7">
-        <div className="flex items-start gap-3 rounded-2xl border border-[#E5C66A]/25 bg-[#02422A]/45 p-3.5 text-[11px] text-[#F5D98C]">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            <strong>Demo Admin Credentials:</strong> <code>admin@nourishloop.demo</code> · any password · 2FA Code <code>123456</code>.
-          </span>
-        </div>
+        {!import.meta.env.PROD && (
+          <div className="flex items-start gap-3 rounded-2xl border border-[#E5C66A]/25 bg-[#02422A]/45 p-3.5 text-[11px] text-[#F5D98C]">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <strong>Demo Admin Credentials:</strong> <code>admin@nourishloop.demo</code> · any password · 2FA Code <code>123456</code>.
+            </span>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-rose-400/50 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200">

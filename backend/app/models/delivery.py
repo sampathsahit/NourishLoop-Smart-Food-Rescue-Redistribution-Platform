@@ -98,5 +98,6 @@ class DeliveryOTP(Base, TimestampMixin):
     assignment_id: Mapped[str] = mapped_column(ForeignKey("delivery_assignments.id", ondelete="CASCADE"), nullable=False, index=True)
     otp_type: Mapped[str] = mapped_column(String(20), nullable=False)  # PICKUP | DROPOFF
     otp_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

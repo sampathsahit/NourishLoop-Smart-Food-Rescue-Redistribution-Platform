@@ -2,9 +2,19 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+_INSECURE_DEFAULTS = {
+    "",
+    "dev-only-change-in-production-access",
+    "dev-only-change-in-production-refresh",
+    "dev-only-change-before-prod-access-secret-nourishloop",
+    "dev-only-change-before-prod-refresh-secret-nourishloop",
+    "CHANGE_ME_TO_A_LONG_RANDOM_SECRET",
+    "CHANGE_ME_TO_ANOTHER_LONG_RANDOM_SECRET",
+}
 
 
 class Settings(BaseSettings):
@@ -34,10 +44,31 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_SIZE_MB: int = 5
+    MAX_OTP_ATTEMPTS: int = 5
+
+    # Optional future integrations (left empty until provisioned)
+    REDIS_URL: str = ""
+    SMTP_HOST: str = ""
+    SMS_PROVIDER: str = ""
 
     MEAL_CONVERSION_FACTOR: float = 2.8
     CO2_KG_PER_KG_FOOD: float = 2.5
     REVERIFICATION_CYCLE_DAYS: int = 180
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if self.APP_ENV.lower() == "production":
+            if self.JWT_SECRET_KEY in _INSECURE_DEFAULTS or len(self.JWT_SECRET_KEY) < 32:
+                raise ValueError("Production requires a strong JWT_SECRET_KEY (min 32 chars).")
+            if self.JWT_REFRESH_SECRET_KEY in _INSECURE_DEFAULTS or len(self.JWT_REFRESH_SECRET_KEY) < 32:
+                raise ValueError("Production requires a strong JWT_REFRESH_SECRET_KEY (min 32 chars).")
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false when APP_ENV=production.")
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.lower() == "production"
 
     @property
     def cors_origin_list(self) -> list[str]:

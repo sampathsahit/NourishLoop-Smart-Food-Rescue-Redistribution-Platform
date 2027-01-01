@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.permissions import ROLE_ADMIN, ROLE_RECEIVER
 from app.core.security import generate_otp, hash_token
 from app.database.connection import get_db
@@ -13,6 +14,7 @@ from app.models.auth import User
 from app.models.communication import Notification
 from app.models.delivery import DeliveryAssignment, DeliveryOTP, DeliveryStatusHistory
 from app.models.donation import Donation, DonationStatusHistory, FoodCategory, PickupLocation
+from app.models.infrastructure import EventOutbox
 from app.models.matching import ClaimStatusHistory, DonationClaim, FoodRequest
 from app.models.organization import Organization, OrganizationMember
 from app.schemas.common import ClaimCreateRequest, FoodRequestCreate
@@ -56,6 +58,8 @@ def create_claim(
         raise HTTPException(status_code=404, detail="Donation not found.")
     if donation.status != "POSTED":
         raise HTTPException(status_code=409, detail=f"Donation is not available (status: {donation.status}).")
+    if donation.flagged_for_review:
+        raise HTTPException(status_code=403, detail="This donation is flagged for safety review and cannot be claimed yet.")
     now = datetime.now(timezone.utc)
     deadline = donation.pickup_deadline
     if deadline.tzinfo is None:
@@ -125,15 +129,28 @@ def create_claim(
             message=f"Claimed {qty} kg.{f' Pickup OTP (dev): {pickup_otp_demo}' if pickup_otp_demo else ''}",
         )
     )
+    db.add(
+        EventOutbox(
+            event_type="donation.claimed",
+            aggregate_type="donation",
+            aggregate_id=donation.id,
+            role_target="donor",
+            user_target_id=donation.donor_user_id,
+            payload={"claim_id": claim.id, "donation_id": donation.id, "quantity_kg": qty},
+        )
+    )
     db.commit()
-    return {
+    settings = get_settings()
+    resp = {
         "id": claim.id,
         "donation_id": donation.id,
         "status": claim.status,
         "mission_id": mission_id,
-        "pickup_otp_dev_only": pickup_otp_demo,
-        "dropoff_otp_dev_only": dropoff_otp_demo,
     }
+    if not settings.is_production and pickup_otp_demo and dropoff_otp_demo:
+        resp["pickup_otp_dev_only"] = pickup_otp_demo
+        resp["dropoff_otp_dev_only"] = dropoff_otp_demo
+    return resp
 
 
 @router.post("/{claim_id}/cancel")

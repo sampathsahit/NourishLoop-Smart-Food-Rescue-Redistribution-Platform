@@ -20,11 +20,17 @@ from app.models.auth import (
 from app.models.communication import (
     Complaint,
     Conversation,
+    ConversationParticipant,
     Message,
     Notification,
     NotificationPreference,
     SupportTicket,
     UserReport,
+)
+from app.models.infrastructure import (
+    BackgroundJob,
+    EventOutbox,
+    PlatformSetting,
 )
 from app.models.delivery import (
     DeliveryAssignment,
@@ -131,6 +137,7 @@ __all__ = [
     "Notification",
     "NotificationPreference",
     "Conversation",
+    "ConversationParticipant",
     "Message",
     "SupportTicket",
     "Complaint",
@@ -140,4 +147,7 @@ __all__ = [
     "ReceiverAnalytics",
     "DeliveryAnalytics",
     "PlatformAnalytics",
+    "PlatformSetting",
+    "EventOutbox",
+    "BackgroundJob",
 ]

@@ -1,0 +1,15 @@
+# Optional local Docker Compose for Redis + FastAPI backend.
+# Start only Redis with: docker compose up -d redis
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: nourishloop-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

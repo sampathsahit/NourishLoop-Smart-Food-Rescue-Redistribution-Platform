@@ -67,6 +67,56 @@ def _serialize_donation(d: Donation, db: Session) -> dict:
     }
 
 
+@router.get("/public")
+def list_public_donations(
+    search: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    city: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    """Privacy-safe public marketplace endpoint (no phone, exact private notes, or OTPs)."""
+    now = datetime.now(timezone.utc)
+    stmt = (
+        select(Donation)
+        .where(Donation.status == "POSTED", Donation.flagged_for_review == False)  # noqa: E712
+        .order_by(Donation.pickup_deadline.asc())
+    )
+    if search:
+        stmt = stmt.where(Donation.title.ilike(f"%{search}%"))
+    items = db.execute(stmt.offset((page - 1) * page_size).limit(page_size)).scalars().all()
+    results = []
+    for d in items:
+        deadline = d.pickup_deadline if d.pickup_deadline.tzinfo else d.pickup_deadline.replace(tzinfo=timezone.utc)
+        if deadline <= now:
+            continue
+        loc = db.get(PickupLocation, d.pickup_location_id) if d.pickup_location_id else None
+        cat = db.get(FoodCategory, d.category_id) if d.category_id else None
+        if category and cat and cat.name.lower() != category.lower():
+            continue
+        if city and loc and loc.city.lower() != city.lower():
+            continue
+        primary_img = d.images[0].image_url if d.images else None
+        results.append(
+            {
+                "id": d.id,
+                "reference_code": d.reference_code,
+                "title": d.title,
+                "category": cat.name if cat else "Prepared Meals",
+                "quantity_kg": d.available_quantity_kg,
+                "estimated_servings": d.estimated_servings,
+                "city": loc.city if loc else None,
+                "pickup_deadline": d.pickup_deadline,
+                "storage_condition": d.storage_condition,
+                "dietary_tags": d.dietary_tags or [],
+                "status": d.status,
+                "image_url": primary_img,
+            }
+        )
+    return results
+
+
 @router.get("/categories")
 def list_categories(db: Session = Depends(get_db)):
     cats = db.execute(select(FoodCategory).order_by(FoodCategory.name)).scalars().all()
@@ -233,6 +283,18 @@ def get_donation(donation_id: str, _: User = Depends(get_current_user), db: Sess
     if not d:
         raise HTTPException(status_code=404, detail="Donation not found.")
     return _serialize_donation(d, db)
+
+
+@router.delete("/{donation_id}")
+def delete_draft(donation_id: str, user: User = Depends(require_roles(ROLE_DONOR)), db: Session = Depends(get_db)):
+    d = db.get(Donation, donation_id)
+    if not d or d.donor_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if d.status != "DRAFT":
+        raise HTTPException(status_code=400, detail="Only draft donations can be deleted.")
+    db.delete(d)
+    db.commit()
+    return {"deleted": True, "id": donation_id}
 
 
 @router.post("/{donation_id}/publish")

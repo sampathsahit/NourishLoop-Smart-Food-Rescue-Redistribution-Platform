@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
@@ -23,6 +23,7 @@ class BeneficiaryGroup(Base, TimestampMixin):
 
 class InventoryRecord(Base, TimestampMixin):
     __tablename__ = "inventory_records"
+    __table_args__ = (UniqueConstraint("donation_id", "receiver_user_id", name="uq_inventory_donation_receiver"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     receiver_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)

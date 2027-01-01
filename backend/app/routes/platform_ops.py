@@ -143,12 +143,53 @@ def list_notifications(user: User = Depends(get_current_user), db: Session = Dep
 
 
 @router.post("/notifications/{notif_id}/read")
-def mark_read(notif_id: str, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mark_read(notif_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     n = db.get(Notification, notif_id)
-    if n:
-        n.is_read = True
-        db.commit()
+    if not n:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    if n.user_id and n.user_id != user.id and user.role.name != ROLE_ADMIN:
+        raise HTTPException(status_code=403, detail="Cannot modify another user's notification.")
+    n.is_read = True
+    db.commit()
     return {"ok": True}
+
+
+@router.post("/notifications/read-all")
+def mark_all_read(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(Notification).where(Notification.user_id == user.id, Notification.is_read == False)  # noqa: E712
+    ).scalars().all()
+    for n in rows:
+        n.is_read = True
+    db.commit()
+    return {"ok": True, "updated": len(rows)}
+
+
+@router.post("/admin/donations/{donation_id}/flag")
+def admin_flag_donation(
+    donation_id: str,
+    flagged: bool = True,
+    reason: str = "Admin safety review",
+    admin: User = Depends(require_roles(ROLE_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    d = db.get(Donation, donation_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    d.flagged_for_review = flagged
+    d.review_reason = reason if flagged else None
+    db.add(
+        AdminAuditLog(
+            actor_id=admin.id,
+            action="DONATION_FLAGGED" if flagged else "DONATION_FLAG_CLEARED",
+            target_type="donation",
+            target_id=d.id,
+            details=reason,
+            severity="warning" if flagged else "info",
+        )
+    )
+    db.commit()
+    return {"id": d.id, "flagged_for_review": d.flagged_for_review}
 
 
 # --- COMPLAINTS ---

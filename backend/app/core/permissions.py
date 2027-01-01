@@ -17,6 +17,26 @@ VERIFICATION_STATUSES = (
     "EXPIRED",
 )
 
+# Canonical alias mapping between frontend labels and backend DB statuses
+VERIFICATION_STATUS_ALIASES: dict[str, str] = {
+    "PENDING_VERIFICATION": "PENDING",
+    "ADDITIONAL_DOCS_REQUIRED": "ADDITIONAL_DOCUMENTS_REQUIRED",
+    "VERIFICATION_EXPIRED": "EXPIRED",
+}
+
+# Strict server-validated delivery lifecycle transitions (no stage skipping)
+ALLOWED_DELIVERY_TRANSITIONS: dict[str, set[str]] = {
+    "AVAILABLE": {"ACCEPTED", "CANCELLED"},
+    "ASSIGNED": {"ACCEPTED", "CANCELLED"},
+    "ACCEPTED": {"PICKUP_PENDING", "PICKED_UP", "CANCELLED", "FAILED"},
+    "PICKUP_PENDING": {"PICKED_UP", "CANCELLED", "FAILED"},
+    "PICKED_UP": {"IN_TRANSIT", "DELIVERED", "FAILED"},
+    "IN_TRANSIT": {"DELIVERED", "FAILED"},
+    "DELIVERED": set(),
+    "FAILED": set(),
+    "CANCELLED": set(),
+}
+
 ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
     ROLE_DONOR: [
         "donation:create",

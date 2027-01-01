@@ -165,10 +165,31 @@ def test_full_food_rescue_workflow_and_business_rules(client: TestClient):
     # Reusing rotated token must fail
     assert client.post("/api/v1/auth/refresh", json={"refresh_token": donor_res.json()["refresh_token"]}).status_code == 401
 
-    # 5. Verified donor publishes draft
+    # 5. Verified donor publishes draft (incomplete safety check blocks claiming!)
     pub = client.post(f"/api/v1/donations/{donation_id}/publish", headers=_auth(donor_token))
     assert pub.status_code == 200
     assert pub.json()["status"] == "POSTED"
+
+    # Safety-flagged donation CANNOT be claimed before admin clears the flag
+    blocked_claim = client.post(
+        "/api/v1/claims",
+        json={"donation_id": donation_id, "needs_delivery_partner": True},
+        headers=_auth(ngo_token),
+    )
+    assert blocked_claim.status_code == 403
+
+    # Admin clears safety flag after review
+    clear_flag = client.post(
+        f"/api/v1/admin/donations/{donation_id}/flag?flagged=false&reason=Reviewed+and+cleared",
+        headers=_auth(admin_token),
+    )
+    assert clear_flag.status_code == 200
+
+    # Public marketplace returns privacy-safe fields
+    pub_list = client.get("/api/v1/donations/public")
+    assert pub_list.status_code == 200
+    assert len(pub_list.json()) == 1
+    assert "pickup_otp" not in pub_list.json()[0]
 
     # 6. Verified NGO claims donation -> mission created + OTPs generated
     claim_res = client.post(
@@ -237,3 +258,81 @@ def test_full_food_rescue_workflow_and_business_rules(client: TestClient):
     # 9. Admin audit logs recorded actions
     logs = client.get("/api/v1/verification/admin/audit-logs", headers=_auth(admin_token)).json()
     assert len(logs) >= 6
+
+    # 10. Private upload validation + RBAC (other user cannot download)
+    bad_ext = client.post(
+        "/api/v1/uploads/verification-document",
+        data={"label": "Bad", "category": "Test", "masked_ref": "TST-1"},
+        files={"file": ("evil.exe", b"nope", "application/octet-stream")},
+        headers=_auth(donor_token),
+    )
+    assert bad_ext.status_code == 400
+
+    up = client.post(
+        "/api/v1/uploads/verification-document",
+        data={"label": "FSSAI Demo", "category": "Food Safety", "masked_ref": "FSSAI-****-99"},
+        files={"file": ("fssai.pdf", b"%PDF-1.4 demo", "application/pdf")},
+        headers=_auth(donor_token),
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["id"]
+    assert client.get(f"/api/v1/uploads/verification-document/{doc_id}", headers=_auth(ngo_token)).status_code == 403
+    assert client.get(f"/api/v1/uploads/verification-document/{doc_id}", headers=_auth(admin_token)).status_code == 200
+
+    # 11. Conversations RBAC (non-participant blocked)
+    conv = client.post(
+        "/api/v1/conversations",
+        json={"subject": "Pickup sync", "participant_user_ids": [ngo_id]},
+        headers=_auth(donor_token),
+    )
+    assert conv.status_code == 201
+    cid = conv.json()["id"]
+    assert client.post(f"/api/v1/conversations/{cid}/messages", json={"body": "Ready!"}, headers=_auth(ngo_token)).status_code == 201
+    assert client.get(f"/api/v1/conversations/{cid}/messages", headers=_auth(rider_token)).status_code == 403
+
+    # 12. Support ticket create & admin resolve
+    tkt = client.post(
+        "/api/v1/support-tickets",
+        json={"category": "Pickup", "subject": "Late slot help", "description": "Need reschedule option."},
+        headers=_auth(donor_token),
+    )
+    assert tkt.status_code == 201
+    assert client.patch(
+        f"/api/v1/support-tickets/{tkt.json()['id']}",
+        json={"status": "RESOLVED"},
+        headers=_auth(admin_token),
+    ).status_code == 200
+
+    # 13. Courier strictly blocked from OTP access endpoint
+    assert client.get(f"/api/v1/deliveries/{mission_id}/otp-access", headers=_auth(rider_token)).status_code == 403
+    assert client.get(f"/api/v1/deliveries/{mission_id}/otp-access", headers=_auth(donor_token)).status_code == 200
+
+    # 14. WebSocket JWT auth + heartbeat
+    with client.websocket_connect(f"/api/v1/ws?token={donor_token}") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "connected"
+        ws.send_text("ping")
+        assert ws.receive_text() == "pong"
+
+    # 15. Haversine, priority, anomalies, forecast, jobs runner & CSV exports
+    dist_geo = client.get("/api/v1/intelligence/distance?lat1=9.9312&lon1=76.2673&lat2=10.0159&lon2=76.3419")
+    assert dist_geo.status_code == 200
+    assert dist_geo.json()["distance_km"] > 5
+
+    assert client.get("/api/v1/intelligence/priority", headers=_auth(donor_token)).status_code == 200
+    assert client.get("/api/v1/intelligence/anomalies", headers=_auth(admin_token)).status_code == 200
+    fc = client.get("/api/v1/intelligence/forecast", headers=_auth(admin_token))
+    assert fc.status_code == 200
+    assert fc.json()["experimental"] is True
+
+    jobs = client.post("/api/v1/admin/jobs/run", headers=_auth(admin_token))
+    assert jobs.status_code == 200
+    assert "expired_donations" in jobs.json()
+
+    csv_d = client.get("/api/v1/admin/reports/donations.csv", headers=_auth(admin_token))
+    assert csv_d.status_code == 200
+    assert "reference_code" in csv_d.text
+
+    csv_a = client.get("/api/v1/admin/reports/audit-logs.csv", headers=_auth(admin_token))
+    assert csv_a.status_code == 200
+    assert "action" in csv_a.text

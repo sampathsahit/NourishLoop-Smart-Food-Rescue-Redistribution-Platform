@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { ArrowLeft, CheckCircle2, FileUp, ShieldAlert } from 'lucide-react';
 import { NourishLogo } from '../../components/NourishLogo';
 import { usePlatform } from '../../contexts/PlatformContext';
+import { isLiveApiConfigured, nourishApi } from '../../services/apiClient';
 import { evaluatePasswordStrength } from '../../utils/helpers';
 import { inputCls, labelCls, primaryBtnCls } from '../../components/common/UI';
 
@@ -65,6 +66,7 @@ export const RegisterPage: React.FC = () => {
   });
 
   const [docNames, setDocNames] = useState<string[]>([]);
+  const [docFiles, setDocFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
 
   if (normalizedRole === 'admin') {
@@ -73,7 +75,7 @@ export const RegisterPage: React.FC = () => {
 
   const strength = evaluatePasswordStrength(form.password);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (form.password !== form.confirmPassword) {
@@ -101,6 +103,45 @@ export const RegisterPage: React.FC = () => {
             { label: 'Driving Licence', category: 'Licence', maskedRef: form.licenceRef || 'DL-****-NEW', fileName: docNames[1] || 'licence-demo.pdf' },
             { label: 'Vehicle Registration & Insurance', category: 'Vehicle', maskedRef: form.vehicleRegRef || 'VEH-****-NEW', fileName: docNames[2] || 'vehicle-rc-demo.pdf' },
           ];
+
+    if (isLiveApiConfigured) {
+      try {
+        await nourishApi.register({
+          role: normalizedRole,
+          full_name: form.name,
+          organization_name: form.organizationName || form.name,
+          email: form.email,
+          phone: form.phone,
+          password: form.password,
+          address: form.address,
+          city: form.city,
+          state: form.state,
+          pin_code: form.pinCode,
+          business_category: form.businessCategory,
+          fssai_number_masked: form.fssaiRef,
+          registration_number_masked: form.regRef,
+          darpan_id_masked: form.darpanRef,
+          beneficiaries_served: Number(form.beneficiariesServed || 0),
+          daily_requirement_kg: Number(form.dailyFoodRequirementKg || 0),
+          max_capacity_kg: Number(form.maxCapacityKg || 0),
+          refrigeration_available: form.refrigerationAvailable,
+          onboarding_type: form.onboardingType,
+          vehicle_type: form.vehicleType,
+          vehicle_reg_masked: form.vehicleRegRef,
+          licence_number_masked: form.licenceRef,
+          vehicle_capacity_kg: Number(form.vehicleCapacityKg || 40),
+          insulated_carrier: form.insulatedCarrier,
+        });
+        for (let i = 0; i < docFiles.length; i += 1) {
+          const meta = docs[i] || docs[0];
+          await nourishApi.uploadVerificationDocument(meta.label, meta.category, meta.maskedRef, docFiles[i]);
+        }
+        navigate('/verify-account');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Registration failed.');
+      }
+      return;
+    }
 
     const res = registerUser({
       role: normalizedRole,
@@ -388,10 +429,12 @@ export const RegisterPage: React.FC = () => {
               <input
                 type="file"
                 multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
                 className="hidden"
                 onChange={(e) => {
-                  const files = Array.from(e.target.files || []).map((f) => f.name);
-                  setDocNames(files);
+                  const files = Array.from(e.target.files || []);
+                  setDocFiles(files);
+                  setDocNames(files.map((f) => f.name));
                 }}
               />
             </label>

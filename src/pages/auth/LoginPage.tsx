@@ -4,6 +4,7 @@ import { Eye, EyeOff, Lock, Shield, Sparkles } from 'lucide-react';
 import { AuthShell } from './AuthShell';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { DEMO_ACCOUNTS } from '../../data/seedData';
+import { isLiveApiConfigured, nourishApi } from '../../services/apiClient';
 import { getDashboardPath } from '../../utils/helpers';
 import { inputCls, labelCls, primaryBtnCls } from '../../components/common/UI';
 
@@ -18,10 +19,22 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
+    if (isLiveApiConfigured) {
+      try {
+        const res = await nourishApi.login(identifier, password);
+        const role = String(res.user?.role || 'donor') as 'donor' | 'receiver' | 'delivery' | 'admin';
+        navigate(getDashboardPath(role));
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Sign in failed.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     window.setTimeout(() => {
       const res = login(identifier, password);
       setLoading(false);
@@ -124,25 +137,27 @@ export const LoginPage: React.FC = () => {
         </div>
       </form>
 
-      {/* One-Click Demo Switcher */}
-      <div className="mt-6 rounded-2xl border border-[#E5C66A]/20 bg-[#02422A]/28 p-5">
-        <p className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#E5C66A]">
-          <Sparkles className="h-3.5 w-3.5" /> Quick Access Accounts
-        </p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {DEMO_ACCOUNTS.filter((a) => a.role !== 'admin').map((acc) => (
-            <button
-              key={acc.email}
-              type="button"
-              onClick={() => quickLogin(acc.email)}
-              className="rounded-xl border border-[#E5C66A]/22 bg-[#011F12]/70 px-3 py-2 text-left text-[11px] text-[#FFF1C7]/88 transition-colors hover:border-[#F5D98C] hover:bg-[#02422A]/75"
-            >
-              <span className="block font-semibold text-[#F5D98C]">{acc.label}</span>
-              <span className="text-[10px] text-[#FFF1C7]/55">{acc.email}</span>
-            </button>
-          ))}
+      {/* One-Click Demo Switcher (development only) */}
+      {!import.meta.env.PROD && (
+        <div className="mt-6 rounded-2xl border border-[#E5C66A]/20 bg-[#02422A]/28 p-5">
+          <p className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#E5C66A]">
+            <Sparkles className="h-3.5 w-3.5" /> Quick Access Accounts
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {DEMO_ACCOUNTS.filter((a) => a.role !== 'admin').map((acc) => (
+              <button
+                key={acc.email}
+                type="button"
+                onClick={() => quickLogin(acc.email)}
+                className="rounded-xl border border-[#E5C66A]/22 bg-[#011F12]/70 px-3 py-2 text-left text-[11px] text-[#FFF1C7]/88 transition-colors hover:border-[#F5D98C] hover:bg-[#02422A]/75"
+              >
+                <span className="block font-semibold text-[#F5D98C]">{acc.label}</span>
+                <span className="text-[10px] text-[#FFF1C7]/55">{acc.email}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </AuthShell>
   );
 };

@@ -336,3 +336,50 @@ def test_full_food_rescue_workflow_and_business_rules(client: TestClient):
     csv_a = client.get("/api/v1/admin/reports/audit-logs.csv", headers=_auth(admin_token))
     assert csv_a.status_code == 200
     assert "action" in csv_a.text
+
+    # 16. New API polish: donation PATCH & image upload, admin settings/claims/deliveries/analytics, refresh cookie
+    assert "nl_refresh_token" in admin_login.cookies
+
+    draft2 = client.post(
+        "/api/v1/donations",
+        json={**payload, "title": "Editable Bakery Box", "as_draft": True},
+        headers=_auth(donor_token),
+    )
+    assert draft2.status_code == 201
+    d2_id = draft2.json()["id"]
+    patched = client.patch(
+        f"/api/v1/donations/{d2_id}",
+        json={"title": "Updated Bakery Box", "quantity_kg": 12.5},
+        headers=_auth(donor_token),
+    )
+    assert patched.status_code == 200
+    assert patched.json()["title"] == "Updated Bakery Box"
+    assert patched.json()["available_quantity_kg"] == 12.5
+
+    bad_img = client.post(
+        f"/api/v1/donations/{d2_id}/images",
+        files={"file": ("bad.txt", b"text", "text/plain")},
+        headers=_auth(donor_token),
+    )
+    assert bad_img.status_code == 400
+    ok_img = client.post(
+        f"/api/v1/donations/{d2_id}/images",
+        files={"file": ("meal.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+        headers=_auth(donor_token),
+    )
+    assert ok_img.status_code == 201
+
+    assert client.patch(
+        "/api/v1/admin/settings",
+        json={"settings": {"auto_expiry_buffer_mins": 45}},
+        headers=_auth(admin_token),
+    ).status_code == 200
+    s_get = client.get("/api/v1/admin/settings", headers=_auth(admin_token))
+    assert s_get.status_code == 200
+    assert s_get.json()["auto_expiry_buffer_mins"] == 45
+
+    assert client.get("/api/v1/admin/claims", headers=_auth(admin_token)).status_code == 200
+    assert client.get("/api/v1/admin/deliveries", headers=_auth(admin_token)).status_code == 200
+    an = client.get("/api/v1/admin/analytics", headers=_auth(admin_token))
+    assert an.status_code == 200
+    assert "donations_by_status" in an.json()

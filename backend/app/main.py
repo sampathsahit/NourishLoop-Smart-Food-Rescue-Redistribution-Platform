@@ -1,27 +1,68 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.database.connection import get_db
+from app.core.rate_limit import limiter
+from app.database.connection import SessionLocal, get_db
 from app.routes import auth, claims, communications, deliveries, donations, intelligence, platform_ops, realtime, uploads, verification
+from app.services.jobs import run_all_maintenance_jobs
 
 settings = get_settings()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("nourishloop")
 
+
+def _scheduled_tick() -> None:
+    try:
+        with SessionLocal() as db:
+            run_all_maintenance_jobs(db)
+    except Exception as exc:
+        logger.warning("Scheduled maintenance tick skipped: %s", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler: BackgroundScheduler | None = None
+    stop_event = asyncio.Event()
+    pubsub_task: asyncio.Task[None] | None = None
+    if settings.APP_ENV.lower() != "testing":
+        scheduler = BackgroundScheduler()
+        scheduler.add_job(_scheduled_tick, "interval", minutes=5, id="nourishloop_maintenance", replace_existing=True)
+        scheduler.start()
+        logger.info("APScheduler maintenance worker started (every 5 min).")
+        if settings.REDIS_URL.strip():
+            pubsub_task = asyncio.create_task(realtime.run_redis_pubsub_listener(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if pubsub_task:
+            pubsub_task.cancel()
+        if scheduler:
+            scheduler.shutdown(wait=False)
+
+
 app = FastAPI(
     title=settings.APP_NAME,
-    version="1.1.0",
+    version="1.2.0",
     description="NourishLoop — Smart Food Rescue & Redistribution Platform REST API",
     openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 app.add_middleware(
     CORSMiddleware,

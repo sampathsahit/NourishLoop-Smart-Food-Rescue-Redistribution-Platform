@@ -49,7 +49,12 @@ class Settings(BaseSettings):
     # Optional future integrations (left empty until provisioned)
     REDIS_URL: str = ""
     SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
     SMS_PROVIDER: str = ""
+    ADMIN_2FA_CODE_HASH: str = ""
 
     MEAL_CONVERSION_FACTOR: float = 2.8
     CO2_KG_PER_KG_FOOD: float = 2.5

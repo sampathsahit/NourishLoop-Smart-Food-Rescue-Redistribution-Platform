@@ -1,12 +1,14 @@
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
 from app.core.permissions import ALL_ROLES, ROLE_DEFAULT_PERMISSIONS
+from app.core.rate_limit import limiter
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -33,6 +35,7 @@ from app.models.auth import (
 from app.models.delivery import DeliveryPartner, DeliveryVehicle
 from app.models.organization import Organization, OrganizationAddress, OrganizationMember
 from app.models.verification import AdminAuditLog, VerificationHistory, VerificationRequest
+from app.services.notifications_provider import send_email_if_configured
 from app.schemas.common import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -44,6 +47,27 @@ from app.schemas.common import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+REFRESH_COOKIE_NAME = "nl_refresh_token"
+_otp_attempts: dict[str, int] = defaultdict(int)
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=settings.is_production,
+        samesite="lax",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path=f"{settings.API_V1_PREFIX}/auth",
+    )
+
+
+def _is_expired(dt: datetime) -> bool:
+    now = datetime.now(timezone.utc)
+    val = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return val <= now
 
 
 def ensure_roles_seeded(db: Session) -> None:
@@ -113,7 +137,7 @@ def _issue_session_tokens(db: Session, user: User, request: Request) -> TokenRes
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     ensure_roles_seeded(db)
 
     existing = db.execute(
@@ -235,11 +259,14 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     user = db.execute(
         select(User).options(joinedload(User.role), joinedload(User.profile)).where(User.id == user.id)
     ).scalar_one()
-    return _issue_session_tokens(db, user, request)
+    tok = _issue_session_tokens(db, user, request)
+    _set_refresh_cookie(response, tok.refresh_token)
+    return tok
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+@limiter.limit("15/minute")
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     ident = payload.identifier.strip().lower()
     user = db.execute(
         select(User)
@@ -251,17 +278,26 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated.")
-    return _issue_session_tokens(db, user, request)
+    settings = get_settings()
+    if user.role and user.role.name == "admin" and settings.ADMIN_2FA_CODE_HASH.strip():
+        if not payload.otp_code or hash_token(payload.otp_code.strip()) != settings.ADMIN_2FA_CODE_HASH.strip():
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Valid admin 2FA code is required.")
+    tok = _issue_session_tokens(db, user, request)
+    _set_refresh_cookie(response, tok.refresh_token)
+    return tok
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_tokens(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
+def refresh_tokens(payload: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    raw_refresh = payload.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_refresh:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token missing.")
     try:
-        decoded = decode_refresh_token(payload.refresh_token)
+        decoded = decode_refresh_token(raw_refresh)
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token.")
 
-    token_h = hash_token(payload.refresh_token)
+    token_h = hash_token(raw_refresh)
     stored = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_h)).scalar_one_or_none()
     if not stored or stored.is_revoked:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token revoked or invalid.")
@@ -288,19 +324,23 @@ def refresh_tokens(payload: RefreshRequest, request: Request, db: Session = Depe
     db.flush()
     stored.replaced_by_token_id = replacement.id
     db.commit()
+    _set_refresh_cookie(response, new_refresh)
     return TokenResponse(access_token=new_access, refresh_token=new_refresh, user=_serialize_user(user))
 
 
 @router.post("/logout")
-def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
-    token_h = hash_token(payload.refresh_token)
-    stored = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_h)).scalar_one_or_none()
-    if stored:
-        stored.is_revoked = True
-        sess = db.get(UserSession, stored.session_id)
-        if sess:
-            sess.is_revoked = True
-        db.commit()
+def logout(payload: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    raw_refresh = payload.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if raw_refresh:
+        token_h = hash_token(raw_refresh)
+        stored = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_h)).scalar_one_or_none()
+        if stored:
+            stored.is_revoked = True
+            sess = db.get(UserSession, stored.session_id)
+            if sess:
+                sess.is_revoked = True
+            db.commit()
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path=f"{get_settings().API_V1_PREFIX}/auth")
     return {"message": "Logged out successfully."}
 
 
@@ -311,36 +351,57 @@ def me(user: User = Depends(get_current_user)):
 
 @router.post("/verify-email")
 def verify_email(payload: VerifyOTPRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    settings = get_settings()
+    attempt_key = f"email:{user.id}"
+    if _otp_attempts[attempt_key] >= settings.MAX_OTP_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Maximum OTP verification attempts exceeded.")
     rec = db.execute(
         select(EmailVerification)
         .where(EmailVerification.user_id == user.id, EmailVerification.is_used == False)  # noqa: E712
         .order_by(EmailVerification.created_at.desc())
     ).scalars().first()
-    if not rec or rec.otp_hash != hash_token(payload.otp):
+    if not rec:
+        raise HTTPException(status_code=400, detail="No active email verification OTP found.")
+    if _is_expired(rec.expires_at):
+        raise HTTPException(status_code=400, detail="Email verification OTP has expired.")
+    if rec.otp_hash != hash_token(payload.otp):
+        _otp_attempts[attempt_key] += 1
         raise HTTPException(status_code=400, detail="Invalid email verification OTP.")
     rec.is_used = True
     user.email_verified = True
+    _otp_attempts.pop(attempt_key, None)
     db.commit()
     return {"message": "Email verified."}
 
 
 @router.post("/verify-phone")
 def verify_phone(payload: VerifyOTPRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    settings = get_settings()
+    attempt_key = f"phone:{user.id}"
+    if _otp_attempts[attempt_key] >= settings.MAX_OTP_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Maximum OTP verification attempts exceeded.")
     rec = db.execute(
         select(PhoneVerification)
         .where(PhoneVerification.user_id == user.id, PhoneVerification.is_used == False)  # noqa: E712
         .order_by(PhoneVerification.created_at.desc())
     ).scalars().first()
-    if not rec or rec.otp_hash != hash_token(payload.otp):
+    if not rec:
+        raise HTTPException(status_code=400, detail="No active phone verification OTP found.")
+    if _is_expired(rec.expires_at):
+        raise HTTPException(status_code=400, detail="Phone verification OTP has expired.")
+    if rec.otp_hash != hash_token(payload.otp):
+        _otp_attempts[attempt_key] += 1
         raise HTTPException(status_code=400, detail="Invalid phone verification OTP.")
     rec.is_used = True
     user.phone_verified = True
+    _otp_attempts.pop(attempt_key, None)
     db.commit()
     return {"message": "Phone verified."}
 
 
 @router.post("/forgot-password")
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     ident = payload.identifier.strip().lower()
     user = db.execute(select(User).where(or_(User.email == ident, User.phone == payload.identifier.strip()))).scalar_one_or_none()
     if user:
@@ -353,12 +414,21 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
             )
         )
         db.commit()
+        send_email_if_configured(
+            user.email,
+            "NourishLoop Password Reset Code",
+            f"Your password reset code is: {raw_token}\nThis code expires in 20 minutes.",
+        )
     # Always return generic message to avoid user enumeration
-    return {"message": "If an account exists, a password reset code has been generated (configure email/SMS provider for delivery)."}
+    return {"message": "If an account exists, a password reset code has been generated (email delivery requires SMTP configuration)."}
 
 
 @router.post("/reset-password")
 def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    settings = get_settings()
+    attempt_key = f"reset:{payload.token[:12]}"
+    if _otp_attempts[attempt_key] >= settings.MAX_OTP_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Maximum reset attempts exceeded.")
     token_h = hash_token(payload.token)
     rec = db.execute(
         select(PasswordResetToken).where(
@@ -367,11 +437,15 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         )
     ).scalar_one_or_none()
     if not rec:
+        _otp_attempts[attempt_key] += 1
         raise HTTPException(status_code=400, detail="Invalid or already-used reset token.")
+    if _is_expired(rec.expires_at):
+        raise HTTPException(status_code=400, detail="Password reset token has expired.")
     user = db.get(User, rec.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
     user.password_hash = hash_password(payload.new_password)
     rec.is_used = True
+    _otp_attempts.pop(attempt_key, None)
     db.commit()
     return {"message": "Password updated successfully."}

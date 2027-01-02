@@ -89,15 +89,17 @@ export const AdminLoginPage: React.FC = () => {
         </div>
 
         <div>
-          <label className={labelCls}>Two-Factor Authentication Code (Demo Placeholder)</label>
+          <label className={labelCls}>Two-Factor Authentication Code</label>
           <div className="relative">
             <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#E5C66A]/75" />
             <input
               required
               maxLength={6}
+              inputMode="numeric"
+              autoComplete="one-time-code"
               value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              placeholder="123456"
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              placeholder="••••••"
               className={`${inputCls} pl-10 font-mono tracking-[0.25em]`}
             />
           </div>

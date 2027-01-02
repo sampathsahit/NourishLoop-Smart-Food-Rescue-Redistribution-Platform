@@ -43,6 +43,7 @@ import {
 } from '../../components/common/UI';
 import { AreaLineChart, BarDistributionChart } from '../../components/common/Charts';
 import { RouteMapPreview } from '../../components/common/RouteMapPreview';
+import { LiveDriverTracker } from '../../components/common/LiveDriverTracker';
 import { StatusTimeline } from '../../components/common/StatusTimeline';
 import { AchievementsPanel, MessagingPanel, SupportPanel } from '../../components/common/SharedPanels';
 
@@ -59,6 +60,7 @@ export const ReceiverLayout: React.FC = () => {
     { label: 'Impact Analytics', to: '/receiver/analytics', icon: <BarChart3 className="h-4 w-4" /> },
     { label: 'Notifications', to: '/receiver/notifications', icon: <Bell className="h-4 w-4" />, badge: unread },
     { label: 'Organization Profile', to: '/receiver/profile', icon: <User className="h-4 w-4" /> },
+    { label: 'Trust / NGO Location', to: '/receiver/location', icon: <MapIcon className="h-4 w-4" /> },
     { label: 'Settings & Support', to: '/receiver/settings', icon: <Settings className="h-4 w-4" /> },
   ];
   return (
@@ -369,29 +371,37 @@ export const ReceiverClaimsPage: React.FC = () => {
         <div className="space-y-4">
           {mine.map((c) => {
             const don = state.donations.find((d) => d.id === c.donationId);
+            const activeMission = state.deliveries.find(
+              (m) => m.donationId === c.donationId && m.status !== 'CANCELLED'
+            );
             return (
-              <div key={c.id} className="luxury-card flex flex-col justify-between gap-4 rounded-2xl p-5 md:flex-row md:items-center">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-[#E5C66A]">{c.id}</span>
-                    <span className="rounded-full border border-[#E5C66A]/35 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-[#F5D98C]">{c.status}</span>
-                    {don && <StatusBadge status={don.status} />}
-                  </div>
-                  <h3 className="mt-1.5 font-display text-lg text-[#FFF1C7]">{c.donationTitle}</h3>
-                  <p className="mt-1 text-xs text-[#FFF1C7]/68">Donor: {c.donorName} · {c.needsDeliveryPartner ? 'Delivery Requested' : 'Self Pickup'}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {don && c.status !== 'CANCELLED' && (
-                    <div className="rounded-xl border border-[#47884C]/55 bg-[#246232]/25 px-3.5 py-2 text-center">
-                      <p className="text-[9px] uppercase tracking-[0.14em] text-[#B8F5BC]">Drop-off OTP</p>
-                      <p className="font-mono text-base font-bold text-[#FFF1C7]">{don.dropoffOtp}</p>
+              <div key={c.id} className="luxury-card space-y-4 rounded-2xl p-5">
+                <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-[#E5C66A]">{c.id}</span>
+                      <span className="rounded-full border border-[#E5C66A]/35 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-[#F5D98C]">{c.status}</span>
+                      {don && <StatusBadge status={don.status} />}
                     </div>
-                  )}
-                  <Link to={`/receiver/donations/${c.donationId}`} className={secondaryBtnCls}>Details</Link>
-                  {['REQUESTED', 'CONFIRMED', 'ASSIGNED'].includes(c.status) && (
-                    <button type="button" onClick={() => cancelClaim(c.id)} className={dangerBtnCls}>Cancel</button>
-                  )}
+                    <h3 className="mt-1.5 font-display text-lg text-[#FFF1C7]">{c.donationTitle}</h3>
+                    <p className="mt-1 text-xs text-[#FFF1C7]/68">Donor: {c.donorName} · {c.needsDeliveryPartner ? 'Delivery Requested' : 'Self Pickup'}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {don && c.status !== 'CANCELLED' && (
+                      <div className="rounded-xl border border-[#47884C]/55 bg-[#246232]/25 px-3.5 py-2 text-center">
+                        <p className="text-[9px] uppercase tracking-[0.14em] text-[#B8F5BC]">Drop-off OTP</p>
+                        <p className="font-mono text-base font-bold text-[#FFF1C7]">{don.dropoffOtp}</p>
+                      </div>
+                    )}
+                    <Link to={`/receiver/donations/${c.donationId}`} className={secondaryBtnCls}>Details</Link>
+                    {['REQUESTED', 'CONFIRMED', 'ASSIGNED'].includes(c.status) && (
+                      <button type="button" onClick={() => cancelClaim(c.id)} className={dangerBtnCls}>Cancel</button>
+                    )}
+                  </div>
                 </div>
+                {c.needsDeliveryPartner && activeMission && c.status !== 'CANCELLED' && (
+                  <LiveDriverTracker assignmentId={activeMission.id} title={`Live Driver Tracking · ${c.donationTitle}`} />
+                )}
               </div>
             );
           })}

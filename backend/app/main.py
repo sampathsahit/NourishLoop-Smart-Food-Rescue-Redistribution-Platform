@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.connection import SessionLocal, get_db
-from app.routes import auth, claims, communications, deliveries, donations, intelligence, platform_ops, realtime, uploads, verification
+from app.routes import auth, claims, communications, deliveries, donations, geo, intelligence, platform_ops, realtime, uploads, verification
 from app.services.jobs import run_all_maintenance_jobs
 
 settings = get_settings()
@@ -107,4 +107,5 @@ app.include_router(deliveries.router, prefix=settings.API_V1_PREFIX)
 app.include_router(communications.router, prefix=settings.API_V1_PREFIX)
 app.include_router(realtime.router, prefix=settings.API_V1_PREFIX)
 app.include_router(intelligence.router, prefix=settings.API_V1_PREFIX)
+app.include_router(geo.router, prefix=settings.API_V1_PREFIX)
 app.include_router(platform_ops.router, prefix=settings.API_V1_PREFIX)

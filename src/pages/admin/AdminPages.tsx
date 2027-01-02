@@ -12,6 +12,7 @@ import {
   HeartHandshake,
   LayoutDashboard,
   Lock,
+  MapPin,
   ScrollText,
   Search,
   Settings,
@@ -57,6 +58,7 @@ export const AdminLayout: React.FC = () => {
   const items: SidebarItem[] = [
     { label: 'Overview', to: '/admin/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
     { label: 'Verification Centre', to: '/admin/verifications', icon: <ShieldCheck className="h-4 w-4" />, badge: pendingVer },
+    { label: 'Operations Map', to: '/admin/map', icon: <MapPin className="h-4 w-4" /> },
     { label: 'All Users', to: '/admin/users', icon: <Users className="h-4 w-4" /> },
     { label: 'Donors', to: '/admin/donors', icon: <Building2 className="h-4 w-4" /> },
     { label: 'NGOs & Trusts', to: '/admin/receivers', icon: <HeartHandshake className="h-4 w-4" /> },

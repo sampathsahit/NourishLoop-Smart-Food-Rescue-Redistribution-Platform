@@ -261,8 +261,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (expectedRole && expectedRole !== 'admin' && user.role !== expectedRole) {
         return { ok: false, message: `This account belongs to the ${user.role} portal.` };
       }
-      if (user.role === 'admin' && expectedRole === 'admin' && otpCode !== undefined && otpCode !== '123456') {
-        return { ok: false, message: 'Invalid demo 2FA code. Use 123456 for the frontend admin preview.' };
+      if (user.role === 'admin' && expectedRole === 'admin' && import.meta.env.PROD && (!otpCode || otpCode.trim().length < 6)) {
+        return { ok: false, message: 'Valid 6-digit administrator 2FA code is required.' };
       }
       setState((prev) => ({
         ...prev,
@@ -970,16 +970,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       const donation = state.donations.find((d) => d.id === mission.donationId);
       if (nextStep === 'PICKUP_OTP_VERIFIED') {
-        if (!options?.otp || (options.otp !== donation?.pickupOtp && options.otp !== '1234')) {
-          return { ok: false, message: `Invalid Pickup OTP. Enter ${donation?.pickupOtp || '1234'} (demo OTP).` };
+        const cleanOtp = (options?.otp || '').trim();
+        if (!cleanOtp || !donation?.pickupOtp || cleanOtp !== donation.pickupOtp) {
+          return { ok: false, message: 'Invalid Pickup OTP. Confirm the code directly with the food donor.' };
         }
       }
       if (nextStep === 'DROPOFF_OTP_VERIFIED') {
         if (!mission.pickupOtpVerified) {
           return { ok: false, message: 'Pickup OTP must be verified before drop-off.' };
         }
-        if (!options?.otp || (options.otp !== donation?.dropoffOtp && options.otp !== '5678')) {
-          return { ok: false, message: `Invalid Drop-off OTP. Enter ${donation?.dropoffOtp || '5678'} (demo OTP).` };
+        const cleanOtp = (options?.otp || '').trim();
+        if (!cleanOtp || !donation?.dropoffOtp || cleanOtp !== donation.dropoffOtp) {
+          return { ok: false, message: 'Invalid Drop-off OTP. Confirm the code directly with the receiving NGO.' };
         }
       }
       if (nextStep === 'COMPLETED' && !mission.dropoffOtpVerified) {

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Clock, MailCheck, ShieldCheck } from 'lucide-react';
 import { AuthShell } from './AuthShell';
 import { usePlatform } from '../../contexts/PlatformContext';
+import { isLiveApiConfigured, nourishApi } from '../../services/apiClient';
 import { evaluatePasswordStrength, getDashboardPath } from '../../utils/helpers';
 import { VerificationBadge, inputCls, labelCls, primaryBtnCls, secondaryBtnCls } from '../../components/common/UI';
 
@@ -12,6 +13,9 @@ export const ForgotPasswordPage: React.FC = () => {
   const [otp, setOtp] = useState('');
   const [countdown, setCountdown] = useState(45);
   const [newPw, setNewPw] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const strength = evaluatePasswordStrength(newPw);
 
   useEffect(() => {
@@ -20,6 +24,73 @@ export const ForgotPasswordPage: React.FC = () => {
     return () => window.clearInterval(t);
   }, [countdown, step]);
 
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfo('');
+    if (isLiveApiConfigured) {
+      setLoading(true);
+      try {
+        const res = await nourishApi.forgotPassword(email.trim());
+        setInfo(res.message);
+        setStep('otp');
+        setCountdown(45);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Could not request reset code.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    setStep('otp');
+    setCountdown(45);
+  };
+
+  const handleVerifyStep = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (otp.trim().length !== 6) {
+      setError('Enter the 6-digit verification code.');
+      return;
+    }
+    setStep('reset');
+  };
+
+  const handleReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (newPw.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (isLiveApiConfigured) {
+      setLoading(true);
+      try {
+        await nourishApi.resetPassword(otp.trim(), newPw);
+        setStep('done');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Invalid or expired reset code.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    setStep('done');
+  };
+
+  const handleResend = async () => {
+    setError('');
+    setCountdown(45);
+    if (isLiveApiConfigured) {
+      try {
+        const res = await nourishApi.forgotPassword(email.trim());
+        setInfo(res.message);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Unable to resend code.');
+      }
+    }
+  };
+
   return (
     <AuthShell
       eyebrow="Account Recovery"
@@ -27,30 +98,52 @@ export const ForgotPasswordPage: React.FC = () => {
       subtitle="Reset your password with OTP verification and a real-time strength meter."
     >
       <div className="luxury-card space-y-5 rounded-3xl p-6 sm:p-7">
+        {error && (
+          <div className="rounded-xl border border-rose-400/50 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200">
+            {error}
+          </div>
+        )}
+        {info && (
+          <div className="rounded-xl border border-[#E5C66A]/30 bg-[#02422A]/45 px-4 py-2.5 text-xs text-[#F5D98C]">
+            {info}
+          </div>
+        )}
+
         {step === 'request' && (
-          <form onSubmit={(e) => { e.preventDefault(); setStep('otp'); setCountdown(45); }} className="space-y-4">
+          <form onSubmit={handleRequestOtp} className="space-y-4">
             <div>
               <label className={labelCls}>Registered Email or Mobile</label>
-              <input required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="donor@emerald.demo" className={inputCls} />
+              <input required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@organization.org" className={inputCls} />
             </div>
-            <button type="submit" className={`${primaryBtnCls} w-full py-3`}>Send Demo OTP</button>
+            <button type="submit" disabled={loading} className={`${primaryBtnCls} w-full py-3`}>
+              {loading ? 'Sending...' : 'Send Reset Code'}
+            </button>
           </form>
         )}
 
         {step === 'otp' && (
-          <form onSubmit={(e) => { e.preventDefault(); setStep('reset'); }} className="space-y-4">
+          <form onSubmit={handleVerifyStep} className="space-y-4">
             <p className="text-xs text-[#FFF1C7]/75">Enter the 6-digit verification code sent to <strong className="text-[#F5D98C]">{email}</strong>.</p>
-            <input required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="123456" className={`${inputCls} text-center font-mono text-lg tracking-[0.35em]`} />
+            <input
+              required
+              maxLength={6}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              placeholder="••••••"
+              className={`${inputCls} text-center font-mono text-lg tracking-[0.35em]`}
+            />
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#FFF1C7]/55">{countdown > 0 ? `Resend in ${countdown}s` : 'Ready to resend'}</span>
-              <button type="button" disabled={countdown > 0} onClick={() => setCountdown(45)} className="text-[#E5C66A] disabled:opacity-40">Resend OTP</button>
+              <button type="button" disabled={countdown > 0} onClick={handleResend} className="text-[#E5C66A] disabled:opacity-40">Resend OTP</button>
             </div>
-            <button type="submit" className={`${primaryBtnCls} w-full py-3`}>Verify Demo Code</button>
+            <button type="submit" className={`${primaryBtnCls} w-full py-3`}>Continue</button>
           </form>
         )}
 
         {step === 'reset' && (
-          <form onSubmit={(e) => { e.preventDefault(); setStep('done'); }} className="space-y-4">
+          <form onSubmit={handleReset} className="space-y-4">
             <div>
               <label className={labelCls}>New Password</label>
               <input required type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} className={inputCls} />
@@ -61,7 +154,9 @@ export const ForgotPasswordPage: React.FC = () => {
                 <span className="text-[10px]" style={{ color: strength.color }}>{strength.label}</span>
               </div>
             </div>
-            <button type="submit" className={`${primaryBtnCls} w-full py-3`}>Update Password (Demo)</button>
+            <button type="submit" disabled={loading} className={`${primaryBtnCls} w-full py-3`}>
+              {loading ? 'Updating...' : 'Update Password'}
+            </button>
           </form>
         )}
 
@@ -81,8 +176,10 @@ export const ForgotPasswordPage: React.FC = () => {
 export const VerifyAccountPage: React.FC = () => {
   const { currentUser, markContactVerified } = usePlatform();
   const navigate = useNavigate();
-  const [otp, setOtp] = useState('123456');
+  const [otp, setOtp] = useState('');
   const [countdown, setCountdown] = useState(30);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -90,8 +187,27 @@ export const VerifyAccountPage: React.FC = () => {
     return () => window.clearInterval(t);
   }, [countdown]);
 
-  const handleVerify = (e: React.FormEvent) => {
+  const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
+    const code = otp.trim();
+    if (code.length < 4) {
+      setError('Enter the verification OTP sent to your email or mobile.');
+      return;
+    }
+    if (isLiveApiConfigured) {
+      setLoading(true);
+      try {
+        await nourishApi.verifyEmail(code);
+        if (currentUser) markContactVerified(currentUser.id);
+        navigate('/pending-verification');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Invalid or expired verification code.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     if (currentUser) markContactVerified(currentUser.id);
     navigate('/pending-verification');
   };
@@ -104,21 +220,33 @@ export const VerifyAccountPage: React.FC = () => {
     >
       <form onSubmit={handleVerify} className="luxury-card space-y-5 rounded-3xl p-6 sm:p-7">
         <div className="flex items-center gap-3 rounded-2xl border border-[#E5C66A]/25 bg-[#02422A]/45 p-4 text-xs">
-          <MailCheck className="h-5 w-5 text-[#E5C66A]" />
-          <span>Enter demo code <strong>123456</strong> to simulate email & SMS verification.</span>
+          <MailCheck className="h-5 w-5 shrink-0 text-[#E5C66A]" />
+          <span>Enter the 6-digit verification code sent to your registered email or mobile number.</span>
         </div>
+
+        {error && (
+          <div className="rounded-xl border border-rose-400/50 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200">
+            {error}
+          </div>
+        )}
+
         <input
           required
           maxLength={6}
+          inputMode="numeric"
+          autoComplete="one-time-code"
           value={otp}
-          onChange={(e) => setOtp(e.target.value)}
+          onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+          placeholder="••••••"
           className={`${inputCls} text-center font-mono text-xl tracking-[0.35em]`}
         />
         <div className="flex items-center justify-between text-xs text-[#FFF1C7]/60">
           <span>{countdown > 0 ? `Resend available in ${countdown}s` : 'Can resend now'}</span>
           <button type="button" disabled={countdown > 0} onClick={() => setCountdown(30)} className="text-[#E5C66A] disabled:opacity-40">Resend</button>
         </div>
-        <button type="submit" className={`${primaryBtnCls} w-full py-3`}>Verify Account (Demo)</button>
+        <button type="submit" disabled={loading} className={`${primaryBtnCls} w-full py-3`}>
+          {loading ? 'Verifying...' : 'Verify Account'}
+        </button>
       </form>
     </AuthShell>
   );
@@ -147,7 +275,7 @@ export const PendingVerificationPage: React.FC = () => {
             </Link>
           )}
           <Link to="/admin/login" className={secondaryBtnCls}>
-            <ShieldCheck className="h-4 w-4" /> Test Admin Review
+            <ShieldCheck className="h-4 w-4" /> Admin Sign In
           </Link>
         </div>
       </div>

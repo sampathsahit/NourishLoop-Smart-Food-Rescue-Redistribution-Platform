@@ -116,6 +116,22 @@ export const nourishApi = {
     }
   },
   me: () => apiRequest<Record<string, unknown>>('/auth/me'),
+  verifyEmail: (otp: string) =>
+    apiRequest<{ message: string }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ otp }) }),
+  verifyPhone: (otp: string) =>
+    apiRequest<{ message: string }>('/auth/verify-phone', { method: 'POST', body: JSON.stringify({ otp }) }),
+  forgotPassword: (identifier: string) =>
+    apiRequest<{ message: string }>(
+      '/auth/forgot-password',
+      { method: 'POST', body: JSON.stringify({ identifier }) },
+      false
+    ),
+  resetPassword: (token: string, newPassword: string) =>
+    apiRequest<{ message: string }>(
+      '/auth/reset-password',
+      { method: 'POST', body: JSON.stringify({ token, new_password: newPassword }) },
+      false
+    ),
   publicDonations: (params = '') => apiRequest<Array<Record<string, unknown>>>(`/donations/public${params}`, {}, false),
   listDonations: (params = '') => apiRequest<Array<Record<string, unknown>>>(`/donations${params}`),
   createDonation: (payload: Record<string, unknown>) =>
@@ -176,4 +192,80 @@ export const nourishApi = {
   adminDeliveries: () => apiRequest<Array<Record<string, unknown>>>('/admin/deliveries'),
   adminAnalytics: () => apiRequest<Record<string, unknown>>('/admin/analytics'),
   analyticsSummary: () => apiRequest<Record<string, unknown>>('/analytics/summary', {}, false),
+  nearbyPlaces: (lat: number, lon: number, kind: 'ngo' | 'donor' | 'all' = 'ngo', radiusM = 5000) =>
+    apiRequest<{
+      count: number;
+      kind: string;
+      radius_m: number;
+      places: Array<{
+        id: string;
+        name: string;
+        category: string;
+        address: string;
+        lat: number;
+        lon: number;
+        distance_km: number;
+        phone?: string | null;
+        website?: string | null;
+        maps_url: string;
+        source: string;
+        is_verified_partner: boolean;
+      }>;
+    }>(`/intelligence/nearby-places?lat=${lat}&lon=${lon}&kind=${kind}&radius_m=${radiusM}`, {}, false),
+  getMyLocation: () => apiRequest<Record<string, unknown>>('/geo/my-location'),
+  updateMyLocation: (payload: {
+    street_address: string;
+    city: string;
+    state: string;
+    pin_code: string;
+    latitude: number;
+    longitude: number;
+    operating_hours?: string;
+    label?: string;
+  }) => apiRequest<Record<string, unknown>>('/geo/my-location', { method: 'PUT', body: JSON.stringify(payload) }),
+  nearbyVerifiedNgos: (params = '') =>
+    apiRequest<{
+      count: number;
+      center: { lat: number | null; lon: number | null };
+      ngos: Array<Record<string, unknown>>;
+    }>(`/geo/nearby-ngos${params}`),
+  matchNgosForDonation: (donationId: string) =>
+    apiRequest<Record<string, unknown>>(`/geo/match-ngos/${donationId}`),
+  cachedRoute: (fromLat: number, fromLon: number, toLat: number, toLon: number) =>
+    apiRequest<{
+      provider: string;
+      distance_km: number;
+      duration_minutes: number;
+      coordinates: Array<[number, number]>;
+      cached: boolean;
+    }>(`/geo/route?from_lat=${fromLat}&from_lon=${fromLon}&to_lat=${toLat}&to_lon=${toLon}`, {}, false),
+  sendDeliveryLocation: (assignmentId: string, latitude: number, longitude: number, note?: string) =>
+    apiRequest<Record<string, unknown>>(`/deliveries/${assignmentId}/location`, {
+      method: 'POST',
+      body: JSON.stringify({ latitude, longitude, note }),
+    }),
+  getDeliveryTracking: (assignmentId: string) =>
+    apiRequest<Record<string, unknown>>(`/deliveries/${assignmentId}/tracking`),
+  adminGeospatial: (city?: string) =>
+    apiRequest<{
+      organizations: Array<{
+        id: string;
+        name: string;
+        role_scope: string;
+        verification_status: string;
+        city: string;
+        latitude: number;
+        longitude: number;
+      }>;
+      active_deliveries: Array<{
+        id: string;
+        mission_code: string;
+        status: string;
+        urgency: string;
+        pickup_address: string;
+        dropoff_address: string;
+        live_location: { latitude: number; longitude: number; recorded_at?: string } | null;
+      }>;
+      generated_at: string;
+    }>(`/admin/geospatial${city ? `?city=${encodeURIComponent(city)}` : ''}`),
 };

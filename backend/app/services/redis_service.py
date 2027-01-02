@@ -56,3 +56,67 @@ def check_rate_limit(key: str, limit: int, window_seconds: int) -> bool:
         return int(current) <= limit
     except Exception:
         return True
+
+
+def set_cached_json(key: str, payload: dict[str, Any] | list[Any], ttl_seconds: int = 300) -> bool:
+    client = get_redis_client()
+    if not client:
+        return False
+    try:
+        client.setex(key, ttl_seconds, json.dumps(payload, default=str))
+        return True
+    except Exception:
+        return False
+
+
+def get_cached_json(key: str) -> Any | None:
+    client = get_redis_client()
+    if not client:
+        return None
+    try:
+        raw = client.get(key)
+        return json.loads(raw) if raw else None
+    except Exception:
+        return None
+
+
+def geo_add_location(index_key: str, member: str, lat: float, lon: float) -> bool:
+    """Store coordinates in Redis GEO (longitude, latitude order per Redis spec)."""
+    client = get_redis_client()
+    if not client:
+        return False
+    try:
+        client.geoadd(index_key, (lon, lat, member))
+        return True
+    except Exception:
+        return False
+
+
+def geo_remove_location(index_key: str, member: str) -> bool:
+    client = get_redis_client()
+    if not client:
+        return False
+    try:
+        client.zrem(index_key, member)
+        return True
+    except Exception:
+        return False
+
+
+def set_live_driver_location(assignment_id: str, payload: dict[str, Any], ttl_seconds: int = 1800) -> bool:
+    return set_cached_json(f"nl:live_loc:{assignment_id}", payload, ttl_seconds=ttl_seconds)
+
+
+def get_live_driver_location(assignment_id: str) -> dict[str, Any] | None:
+    val = get_cached_json(f"nl:live_loc:{assignment_id}")
+    return val if isinstance(val, dict) else None
+
+
+def delete_live_driver_location(assignment_id: str) -> None:
+    client = get_redis_client()
+    if not client:
+        return
+    try:
+        client.delete(f"nl:live_loc:{assignment_id}")
+    except Exception:
+        pass

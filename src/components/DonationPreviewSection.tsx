@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Clock,
@@ -260,12 +261,20 @@ export const DonationPreviewSection: React.FC = () => {
           </div>
         )}
 
-        <div className="mt-8 flex items-center justify-center gap-2 text-center text-[11px] text-[#FFF1C7]/55">
-          <Info className="h-3.5 w-3.5 shrink-0 text-[#E5C66A]/75" />
-          <span>
-            Verified listings are reserved in real time to prevent double claims and ensure timely
-            pickup.
-          </span>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-center text-[11px] text-[#FFF1C7]/55">
+          <div className="inline-flex items-center gap-2">
+            <Info className="h-3.5 w-3.5 shrink-0 text-[#E5C66A]/75" />
+            <span>
+              Verified listings are reserved in real time to prevent double claims and ensure timely
+              pickup.
+            </span>
+          </div>
+          <Link
+            to="/nearby"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5C66A]/40 bg-[#02422A]/55 px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F5D98C] hover:border-[#F5D98C]"
+          >
+            <MapPin className="h-3 w-3" /> Find Real Nearby Trusts &amp; Donors
+          </Link>
         </div>
       </div>
 

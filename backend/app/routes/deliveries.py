@@ -23,6 +23,13 @@ from app.models.donation import Donation, DonationStatusHistory
 from app.models.inventory import InventoryMovement, InventoryRecord
 from app.models.matching import DonationClaim
 from app.schemas.common import DeliveryLocationUpdateRequest, DeliveryStatusUpdateRequest
+from app.services.geo_ml import haversine_km
+from app.services.redis_service import (
+    delete_live_driver_location,
+    get_live_driver_location,
+    publish_event,
+    set_live_driver_location,
+)
 
 router = APIRouter(prefix="/deliveries", tags=["Deliveries"])
 
@@ -208,6 +215,19 @@ def update_delivery_status(
                     partner.completed_deliveries += 1
 
     db.commit()
+    if payload.status in ("DELIVERED", "CANCELLED", "FAILED"):
+        delete_live_driver_location(mission.id)
+    publish_event(
+        "nourishloop_events",
+        {
+            "type": "delivery.status_updated",
+            "assignment_id": mission.id,
+            "status": mission.status,
+            "role_target": "ALL",
+            "title": f"Delivery {mission.mission_code}",
+            "message": f"Status updated to {mission.status.replace('_', ' ')}",
+        },
+    )
     return {"id": mission.id, "status": mission.status}
 
 
@@ -224,10 +244,149 @@ def update_location(
     partner = _get_partner(db, user)
     if mission.partner_id != partner.id:
         raise HTTPException(status_code=403, detail="Only the assigned courier can post location updates.")
-    loc = DeliveryLocation(assignment_id=mission.id, latitude=payload.latitude, longitude=payload.longitude, note=payload.note)
+    if mission.status not in ("ACCEPTED", "PICKUP_PENDING", "PICKED_UP", "IN_TRANSIT"):
+        raise HTTPException(status_code=409, detail=f"Tracking is inactive for mission status {mission.status}.")
+
+    now = datetime.now(timezone.utc)
+    prev_live = get_live_driver_location(mission.id)
+    if prev_live:
+        try:
+            moved_km = haversine_km(
+                float(prev_live["latitude"]),
+                float(prev_live["longitude"]),
+                payload.latitude,
+                payload.longitude,
+            )
+            if moved_km < 0.005:  # < 5 metres duplicate suppression
+                return {"id": prev_live.get("id"), "recorded": False, "deduplicated": True}
+        except Exception:
+            pass
+
+    loc = DeliveryLocation(
+        assignment_id=mission.id,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        note=payload.note,
+    )
     db.add(loc)
     db.commit()
-    return {"id": loc.id, "recorded": True}
+    db.refresh(loc)
+
+    live_payload = {
+        "id": loc.id,
+        "assignment_id": mission.id,
+        "latitude": payload.latitude,
+        "longitude": payload.longitude,
+        "recorded_at": now.isoformat(),
+        "note": payload.note,
+    }
+    set_live_driver_location(mission.id, live_payload, ttl_seconds=1800)
+
+    donation = db.get(Donation, mission.donation_id)
+    claim = db.get(DonationClaim, mission.claim_id) if mission.claim_id else None
+    base_event = {
+        "type": "delivery.location_updated",
+        "assignment_id": mission.id,
+        "mission_code": mission.mission_code,
+        "latitude": payload.latitude,
+        "longitude": payload.longitude,
+        "recorded_at": now.isoformat(),
+    }
+    if donation:
+        publish_event("nourishloop_events", {**base_event, "user_target_id": donation.donor_user_id})
+    if claim:
+        publish_event("nourishloop_events", {**base_event, "user_target_id": claim.receiver_user_id})
+    publish_event("nourishloop_events", {**base_event, "role_target": "admin"})
+
+    return {"id": loc.id, "recorded": True, "deduplicated": False, "recorded_at": now.isoformat()}
+
+
+@router.get("/{assignment_id}/tracking")
+def get_live_tracking(
+    assignment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Authorized live tracking snapshot for assigned courier, owning donor, claiming NGO, or admin."""
+    mission = db.get(DeliveryAssignment, assignment_id)
+    if not mission:
+        raise HTTPException(status_code=404, detail="Mission not found.")
+    donation = db.get(Donation, mission.donation_id)
+    claim = db.get(DonationClaim, mission.claim_id) if mission.claim_id else None
+    partner = db.get(DeliveryPartner, mission.partner_id) if mission.partner_id else None
+
+    authorized = user.role.name == ROLE_ADMIN
+    if not authorized and user.role.name == ROLE_DELIVERY and partner and partner.user_id == user.id:
+        authorized = True
+    if not authorized and donation and donation.donor_user_id == user.id:
+        authorized = True
+    if not authorized and claim and claim.receiver_user_id == user.id:
+        authorized = True
+    if not authorized:
+        raise HTTPException(status_code=403, detail="Not authorized to track this delivery.")
+
+    live = get_live_driver_location(mission.id)
+    if not live:
+        last = db.execute(
+            select(DeliveryLocation)
+            .where(DeliveryLocation.assignment_id == mission.id)
+            .order_by(DeliveryLocation.created_at.desc())
+        ).scalars().first()
+        if last:
+            live = {
+                "id": last.id,
+                "latitude": last.latitude,
+                "longitude": last.longitude,
+                "recorded_at": last.created_at.isoformat(),
+                "note": last.note,
+            }
+
+    is_stale = False
+    if live and live.get("recorded_at"):
+        try:
+            rec_dt = datetime.fromisoformat(str(live["recorded_at"]).replace("Z", "+00:00"))
+            if rec_dt.tzinfo is None:
+                rec_dt = rec_dt.replace(tzinfo=timezone.utc)
+            is_stale = (datetime.now(timezone.utc) - rec_dt).total_seconds() > 90
+        except Exception:
+            is_stale = True
+
+    driver_user = db.get(User, partner.user_id) if partner else None
+    driver_info = (
+        {
+            "name": driver_user.profile.full_name if (driver_user and driver_user.profile) else "Assigned Courier",
+            "verified": bool(driver_user and driver_user.verification_status == "VERIFIED"),
+            "rating": partner.rating,
+            "completed_deliveries": partner.completed_deliveries,
+            "on_time_pct": partner.on_time_pct,
+        }
+        if partner
+        else None
+    )
+
+    history = db.execute(
+        select(DeliveryStatusHistory)
+        .where(DeliveryStatusHistory.assignment_id == mission.id)
+        .order_by(DeliveryStatusHistory.created_at.asc())
+    ).scalars().all()
+
+    return {
+        "assignment_id": mission.id,
+        "mission_code": mission.mission_code,
+        "status": mission.status,
+        "urgency": mission.urgency,
+        "pickup_address": mission.pickup_address,
+        "dropoff_address": mission.dropoff_address,
+        "distance_km": mission.distance_km,
+        "eta_minutes": mission.eta_minutes,
+        "driver": driver_info,
+        "live_location": live,
+        "is_stale": is_stale,
+        "timeline": [
+            {"from_status": h.from_status, "to_status": h.to_status, "note": h.note, "at": h.created_at}
+            for h in history
+        ],
+    }
 
 
 @router.post("/{assignment_id}/reject")

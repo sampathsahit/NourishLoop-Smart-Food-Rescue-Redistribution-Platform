@@ -59,7 +59,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreDonations, on
           start: 'top top',
           end: () => (window.innerWidth < 768 ? '+=200%' : '+=350%'),
           pin: true,
-          scrub: 0.5,
+          scrub: 0.7,
           invalidateOnRefresh: true,
         },
       });
@@ -83,7 +83,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreDonations, on
     <section id="home" ref={sectionRef} className="relative h-[100svh] min-h-[560px] w-full overflow-hidden bg-[#011F12]">
       <div ref={parallaxRef} className="absolute -inset-4">
         <div className="film h-full w-full will-change-transform">
-          <VideoSequence progressRef={progressRef} />
+          <VideoSequence progressRef={progressRef} active={visible} />
         </div>
       </div>
 

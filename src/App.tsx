@@ -8,6 +8,7 @@ import { NotificationsPage } from './components/common/NotificationPanel';
 
 // Preserved Homepage
 import { HomePage } from './pages/HomePage';
+import { NearbyPlacesPage } from './pages/NearbyPlacesPage';
 
 // Auth & Public Routes
 import { LoginPage } from './pages/auth/LoginPage';
@@ -29,6 +30,7 @@ import {
   DonorProfilePage,
   DonorSettingsPage,
 } from './pages/donor/DonorPages';
+import { NearbyNgosPage } from './pages/donor/NearbyNgosPage';
 
 // Receiver (NGO) Routes
 import {
@@ -44,6 +46,7 @@ import {
   ReceiverProfilePage,
   ReceiverSettingsPage,
 } from './pages/receiver/ReceiverPages';
+import { ReceiverLocationPage } from './pages/receiver/ReceiverLocationPage';
 
 // Delivery Partner Routes
 import {
@@ -76,6 +79,7 @@ import {
   AdminUserDirectoryPage,
   AdminVerificationsPage,
 } from './pages/admin/AdminPages';
+import { AdminGeospatialPage } from './pages/admin/AdminGeospatialPage';
 
 export default function App() {
   return (
@@ -85,6 +89,7 @@ export default function App() {
           <Routes>
             {/* Public routes — Existing Homepage Preserved Untouched */}
             <Route path="/" element={<HomePage />} />
+            <Route path="/nearby" element={<NearbyPlacesPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/admin/login" element={<AdminLoginPage />} />
             <Route path="/select-role" element={<SelectRolePage />} />
@@ -108,6 +113,7 @@ export default function App() {
               <Route path="create-donation" element={<DonorCreateDonationPage />} />
               <Route path="donations" element={<DonorDonationsPage />} />
               <Route path="donations/:id" element={<DonorDonationDetailPage />} />
+              <Route path="nearby-ngos" element={<NearbyNgosPage />} />
               <Route path="pickups" element={<DonorPickupsPage />} />
               <Route path="history" element={<DonorHistoryPage />} />
               <Route path="analytics" element={<DonorAnalyticsPage />} />
@@ -136,6 +142,7 @@ export default function App() {
               <Route path="analytics" element={<ReceiverAnalyticsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="profile" element={<ReceiverProfilePage />} />
+              <Route path="location" element={<ReceiverLocationPage />} />
               <Route path="settings" element={<ReceiverSettingsPage />} />
             </Route>
 
@@ -184,6 +191,7 @@ export default function App() {
               <Route path="claims" element={<AdminClaimsPage />} />
               <Route path="complaints" element={<AdminComplaintsPage />} />
               <Route path="analytics" element={<AdminAnalyticsPage />} />
+              <Route path="map" element={<AdminGeospatialPage />} />
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="audit-logs" element={<AdminAuditLogsPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />

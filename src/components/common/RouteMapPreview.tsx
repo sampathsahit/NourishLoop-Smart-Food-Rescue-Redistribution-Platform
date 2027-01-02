@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LocateFixed } from 'lucide-react';
+import { usePlatform } from '../../contexts/PlatformContext';
 
 interface MapPinItem {
   id: string;
@@ -12,9 +13,9 @@ interface MapPinItem {
   meta?: string;
 }
 
-// Map demo 0..100 coordinates onto real Kochi, India metro lat/lng bounds
-const BASE_LAT = 9.9312;
-const BASE_LNG = 76.2673;
+// Map demo 0..100 coordinates onto Visakhapatnam, Andhra Pradesh metro lat/lng bounds
+const BASE_LAT = 17.6868;
+const BASE_LNG = 83.2185;
 const toLatLng = (pt: { x: number; y: number }): [number, number] => [
   BASE_LAT + (50 - pt.y) * 0.0014,
   BASE_LNG + (pt.x - 50) * 0.0018,
@@ -72,6 +73,10 @@ export const RouteMapPreview: React.FC<{
   caption?: string;
   heightClass?: string;
 }> = ({ pins, routeFrom, routeTo, caption = 'OpenStreetMap · Interactive View', heightClass = 'h-72' }) => {
+  const { state } = usePlatform();
+  const savedNgos = state.users.filter(
+    (u) => u.role === 'receiver' && typeof u.latitude === 'number' && typeof u.longitude === 'number'
+  );
   const [userPos, setUserPos] = useState<[number, number] | null>(null);
   const [roadCoords, setRoadCoords] = useState<Array<[number, number]> | null>(null);
   const center: [number, number] = pins[0] ? toLatLng(pins[0]) : [BASE_LAT, BASE_LNG];
@@ -136,11 +141,33 @@ export const RouteMapPreview: React.FC<{
 
         {pins.map((pin) => (
           <Marker key={pin.id} position={toLatLng(pin)} icon={makeMarkerIcon(pin.kind)}>
+            <Tooltip permanent direction="top" offset={[0, -14]} className="nl-map-label">
+              {pin.label.length > 22 ? `${pin.label.slice(0, 20)}…` : pin.label}
+            </Tooltip>
             <Popup>
               <div className="text-xs font-sans">
                 <strong>{pin.label}</strong>
                 {pin.meta && <div>{pin.meta}</div>}
                 <div className="uppercase opacity-70">{pin.kind}</div>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+
+        {savedNgos.map((n) => (
+          <Marker
+            key={`saved-ngo-${n.id}`}
+            position={[n.latitude as number, n.longitude as number]}
+            icon={makeMarkerIcon('receiver')}
+          >
+            <Tooltip permanent direction="top" offset={[0, -14]} className="nl-map-label">
+              ★ {n.organizationName}
+            </Tooltip>
+            <Popup>
+              <div className="text-xs font-sans">
+                <strong>{n.organizationName}</strong>
+                <div>Registered NGO / Trust</div>
+                <div>{n.address}, {n.city}</div>
               </div>
             </Popup>
           </Marker>

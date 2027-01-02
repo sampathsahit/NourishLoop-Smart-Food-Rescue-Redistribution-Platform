@@ -383,3 +383,59 @@ def test_full_food_rescue_workflow_and_business_rules(client: TestClient):
     an = client.get("/api/v1/admin/analytics", headers=_auth(admin_token))
     assert an.status_code == 200
     assert "donations_by_status" in an.json()
+
+    # 17. Geolocation, Nearby Verified NGOs, Explainable Matching, Live Tracking RBAC & Admin Map
+    donor_loc = client.put(
+        "/api/v1/geo/my-location",
+        json={
+            "street_address": "10 MG Road",
+            "city": "Kochi",
+            "state": "Kerala",
+            "pin_code": "682011",
+            "latitude": 9.9312,
+            "longitude": 76.2673,
+        },
+        headers=_auth(donor_token),
+    )
+    assert donor_loc.status_code == 200
+
+    ngo_loc = client.put(
+        "/api/v1/geo/my-location",
+        json={
+            "street_address": "42 Marine Drive",
+            "city": "Kochi",
+            "state": "Kerala",
+            "pin_code": "682031",
+            "latitude": 9.9412,
+            "longitude": 76.2773,
+        },
+        headers=_auth(ngo_token),
+    )
+    assert ngo_loc.status_code == 200
+
+    nearby_ngos = client.get("/api/v1/geo/nearby-ngos?lat=9.9312&lon=76.2673&radius_km=10", headers=_auth(donor_token))
+    assert nearby_ngos.status_code == 200
+    assert nearby_ngos.json()["count"] >= 1
+    assert nearby_ngos.json()["ngos"][0]["compatibility_score"] > 0
+
+    matched = client.get(f"/api/v1/geo/match-ngos/{donation_id}", headers=_auth(donor_token))
+    assert matched.status_code == 200
+    assert len(matched.json()["matches"]) >= 1
+
+    # Completed mission rejects further GPS tracking updates (409)
+    gps_after_done = client.post(
+        f"/api/v1/deliveries/{mission_id}/location",
+        json={"latitude": 9.935, "longitude": 76.270},
+        headers=_auth(rider_token),
+    )
+    assert gps_after_done.status_code == 409
+
+    # Authorized tracking snapshot works for donor, NGO, rider, admin
+    trk = client.get(f"/api/v1/deliveries/{mission_id}/tracking", headers=_auth(donor_token))
+    assert trk.status_code == 200
+    assert "is_stale" in trk.json()
+
+    # Admin geospatial overview
+    admin_map = client.get("/api/v1/admin/geospatial", headers=_auth(admin_token))
+    assert admin_map.status_code == 200
+    assert len(admin_map.json()["organizations"]) >= 2

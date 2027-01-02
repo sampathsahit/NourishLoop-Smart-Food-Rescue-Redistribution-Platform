@@ -80,6 +80,8 @@ export interface BaseUser {
   state: string;
   address: string;
   pinCode: string;
+  latitude?: number;
+  longitude?: number;
   avatarInitials: string;
   verificationStatus: VerificationStatus;
   rejectionReason?: string;

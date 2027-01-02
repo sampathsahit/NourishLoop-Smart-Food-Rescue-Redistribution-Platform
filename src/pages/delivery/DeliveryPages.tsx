@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { DashboardLayout, type SidebarItem } from '../../layouts/DashboardLayout';
 import { usePlatform } from '../../contexts/PlatformContext';
+import { isLiveApiConfigured, nourishApi } from '../../services/apiClient';
 import type { DeliveryProfile } from '../../types/platform';
 import {
   WORKFLOW_STEPS,
@@ -251,11 +252,43 @@ export const DeliveryMissionDetailPage: React.FC = () => {
 export const DeliveryActivePage: React.FC = () => {
   const { state, currentUser, advanceDeliveryWorkflow, reportMissionIssue, showToast } = usePlatform();
   const mission = state.deliveries.find((m) => m.status === 'ACTIVE' && m.assignedPartnerId === currentUser?.id);
-  const donation = mission ? state.donations.find((d) => d.id === mission.donationId) : undefined;
 
   const [otpInput, setOtpInput] = useState('');
   const [photoNote, setPhotoNote] = useState('');
   const [issueText, setIssueText] = useState('');
+  const [gpsSharing, setGpsSharing] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [lastGps, setLastGps] = useState<{ lat: number; lon: number; acc: number } | null>(null);
+
+  useEffect(() => {
+    if (!gpsSharing || !mission) return;
+    if (!navigator.geolocation) {
+      setGpsStatus('Geolocation is not supported in this browser.');
+      setGpsSharing(false);
+      return;
+    }
+    setGpsStatus('Requesting GPS permission...');
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        setLastGps({ lat: latitude, lon: longitude, acc: Math.round(accuracy) });
+        setGpsStatus(`Sharing live GPS (±${Math.round(accuracy)} m)`);
+        if (isLiveApiConfigured) {
+          void nourishApi.sendDeliveryLocation(mission.id, latitude, longitude, `acc:${Math.round(accuracy)}m`).catch(() => {
+            setGpsStatus('GPS captured locally; backend sync retrying...');
+          });
+        }
+      },
+      (err) => {
+        setGpsStatus(err.code === 1 ? 'Location permission denied.' : 'GPS unavailable. Move to an open area and retry.');
+        setGpsSharing(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [gpsSharing, mission]);
 
   if (!mission) {
     return (
@@ -339,11 +372,16 @@ export const DeliveryActivePage: React.FC = () => {
                   <input
                     value={otpInput}
                     onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder="4-digit OTP"
+                    placeholder="Enter 4-digit OTP"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoComplete="one-time-code"
                     className={`${inputCls} font-mono text-center text-lg tracking-[0.25em]`}
                   />
-                  <p className="mt-1.5 text-[10px] text-[#F5D98C]">
-                    Demo OTP hint: <strong>{nextStepObj.key === 'PICKUP_OTP_VERIFIED' ? donation?.pickupOtp : donation?.dropoffOtp}</strong>
+                  <p className="mt-1.5 text-[10px] text-[#FFF1C7]/60">
+                    {nextStepObj.key === 'PICKUP_OTP_VERIFIED'
+                      ? 'Ask the food donor for the Pickup OTP to confirm handover.'
+                      : 'Ask the receiving NGO for the Drop-off OTP to confirm delivery.'}
                   </p>
                 </div>
               )}
@@ -365,6 +403,30 @@ export const DeliveryActivePage: React.FC = () => {
               </button>
             </div>
           )}
+
+          <div className="luxury-card space-y-3 rounded-2xl border-sky-400/35 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">Live Driver GPS Sharing</p>
+              <button
+                type="button"
+                onClick={() => setGpsSharing((v) => !v)}
+                className={gpsSharing ? 'rounded-full border border-rose-400/50 bg-rose-500/20 px-3.5 py-1.5 text-[11px] font-semibold text-rose-200' : 'rounded-full border border-sky-400/50 bg-sky-500/20 px-3.5 py-1.5 text-[11px] font-semibold text-sky-200'}
+              >
+                {gpsSharing ? 'Stop GPS Sharing' : 'Start Live GPS'}
+              </button>
+            </div>
+            <p className="text-[11px] text-[#FFF1C7]/72">
+              {gpsStatus || 'Share your real GPS location so the receiving NGO and donor can track arrival in real time.'}
+            </p>
+            {lastGps && (
+              <p className="font-mono text-[10px] text-[#E5C66A]">
+                {lastGps.lat.toFixed(5)}, {lastGps.lon.toFixed(5)} (±{lastGps.acc} m)
+              </p>
+            )}
+            <p className="text-[10px] text-[#FFF1C7]/45">
+              Browser tracking stays active while this screen is open; background tracking stops if the phone locks.
+            </p>
+          </div>
 
           <div className="luxury-card space-y-3 rounded-2xl p-5">
             <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-300">Report Delay / Issue</p>

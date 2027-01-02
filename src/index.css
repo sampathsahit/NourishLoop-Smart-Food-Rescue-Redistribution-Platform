@@ -132,3 +132,20 @@ body {
   outline: 2px solid #f5d98c;
   outline-offset: 3px;
 }
+
+/* Crisp permanent trust/NGO name labels on Leaflet maps */
+.nl-map-label {
+  background: rgba(1, 31, 18, 0.92) !important;
+  color: #fff1c7 !important;
+  border: 1px solid rgba(229, 198, 106, 0.55) !important;
+  border-radius: 9999px !important;
+  padding: 2px 8px !important;
+  font-family: Montserrat, sans-serif !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+  white-space: nowrap !important;
+}
+.nl-map-label::before {
+  border-top-color: rgba(229, 198, 106, 0.55) !important;
+}
